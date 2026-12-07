@@ -59,7 +59,7 @@ export default function WeekScreen() {
             <View style={styles.row}>
               <T bold color={memberColor(p, i)} style={{ flex: 1 }}>{m.name}</T>
               <T bold>{m.xp} pts</T>
-              <T size={size.sm} muted>  {m.score ? `−${m.score.lost} · ${m.score.done}/${m.score.due} done` : ''}</T>
+              <T size={size.sm} muted>  {m.score ? `${typeof m.score.lost === 'number' ? `−${m.score.lost} · ` : ''}${m.score.done}/${m.score.due} done` : ''}</T>
             </View>
             <View style={styles.row}><Bar fraction={Math.max(0, m.xp) / (rules?.startXp ?? 100)} color={memberColor(p, i)} /></View>
             {m.score?.atStake ? <T size={size.sm} muted>⏳ {m.score.atStake} more at stake if today&apos;s tasks stay unticked</T> : null}
