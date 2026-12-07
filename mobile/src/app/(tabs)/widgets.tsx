@@ -3,7 +3,7 @@
 // text size, finished tasks), one-tap "add to home screen", the sync state of
 // ticks made from widgets, and app updates.
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { requestPinWidget, WidgetPreview } from 'react-native-android-widget';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -87,13 +87,20 @@ export default function WidgetsScreen() {
     if (session && today) loadMonth(session, today).then(setMonth);
   }, [session, today]);
 
+  // The preview updates at once; the home-screen widgets are redrawn once the
+  // taps settle (stepping through transparency is several taps), straight from
+  // the new settings and without waiting for the server.
+  const redrawTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const change = useCallback((patch: Partial<WidgetPrefs>) => {
-    setPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      saveWidgetPrefs(next).then(() => refreshWidgets(session, board));
-      return next;
-    });
-  }, [session, board]);
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    saveWidgetPrefs(next).catch(() => {});
+    if (redrawTimer.current) clearTimeout(redrawTimer.current);
+    redrawTimer.current = setTimeout(() => {
+      redrawTimer.current = null;
+      refreshWidgets(session, board, { prefs: next, styleOnly: true }).catch(() => {});
+    }, 150);
+  }, [prefs, session, board]);
 
   const info = WIDGET_INFO[selected];
   const previewW = Math.min(width - 56, info.width);
