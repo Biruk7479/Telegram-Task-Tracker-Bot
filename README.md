@@ -101,13 +101,16 @@ and releasing the APK; the website's `/download` page serves the APK from `web/p
 Every scheduled task becomes one **occurrence** per person per day (`pending → done | missed | ignored | excused`).
 The bot, website, app and widgets all read and write these.
 
-**Both start every week on 100 points and lose points for tasks not done.** Saying No costs 10
-(`rules.penalty.missed`), as does a counter task (`target`, e.g. 2 job applications) short of its target
-when the day closes; a task still unanswered when the day closes costs 15 (`rules.penalty.ignored`).
-Done and excused tasks (2 per week) cost nothing. There is no floor, so there is always a lower score.
-The higher score when the week settles levels up; the lower one gets a dare (a random penalty task from
-`bot/data/rewards.json`). The API also reports `atStake`: what today's open tasks would cost if the day
-closed now.
+**Both start every week on 100 points and lose points for tasks not done.** Each day is worth 15 points
+(`rules.penalty.ignored`) to each person, split evenly over that person's tasks that day. A task still
+unanswered when the day closes costs its full share; saying No, or a counter task (`target`, e.g. 2 job
+applications) short of its target, costs `rules.penalty.missed / ignored` (⅔) of it. Done and excused tasks
+(2 per week) cost nothing. So skipping 2 of 5 tasks costs 6, 2 of 7 costs 4.3, and ignoring a whole day
+costs anyone 15. There is no floor (a whole week ignored ends on −5), so there is always a lower score.
+The higher score when the week settles levels up; the lower one gets a random dare from the dare list, which
+both of you can edit in the app (Week tab), on the website (`/dares`) or read with `/dares` in the bot. The
+list starts with the samples in `bot/data/rewards.json`. The API also reports `atStake`: what today's open
+tasks would cost if the day closed now.
 
 - A day stays open until **06:00 the next morning**, then closes. Closing catches up after downtime;
   days the server was down for entirely are `void` and don't count.
@@ -166,6 +169,8 @@ Reads are public; writes need `Authorization: Bearer <token>` from `POST /api/au
 | GET | `/api/range?from=&to=` | Per-day summary for both members (calendars, widgets; max 62 days) |
 | GET | `/api/week?week=` | Scores (`score.points`, `lost`, `atStake`, done/due), missed tasks and excuses left |
 | POST | `/api/occurrences/mark` | `{ taskId, date?, action: done\|missed\|excused\|undo\|progress, amount? }` |
+| GET/POST/PUT/DELETE | `/api/dares`, `/api/dares/:id` | The dare list (GET also returns dares still owed) |
+| POST | `/api/dares/owed/done` | `{ userId, index, dare }` marks an owed dare done |
 | GET/POST | `/api/goals`, `/api/goals/:id/contribute` | Shared goals such as combined savings |
 | GET | `/api/structure` | Areas by owner (Li / Zen / shared) |
 | GET/POST/PUT/DELETE | `/api/tasks` | Tasks (`target`, `unit`, `mode`, `area`, `item`, `startDate` optional) |

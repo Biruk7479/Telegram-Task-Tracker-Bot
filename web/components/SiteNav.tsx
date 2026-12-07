@@ -4,12 +4,13 @@
 // instead of running off the edge.
 import Link from 'next/link';
 
-type Key = 'home' | 'plan' | 'rules' | 'manage' | 'download';
+type Key = 'home' | 'plan' | 'rules' | 'dares' | 'manage' | 'download';
 
 const LINKS: [Key, string, string][] = [
   ['home', '/', 'Dashboard'],
   ['plan', '/plan', 'Plan'],
   ['rules', '/rules', 'Rules'],
+  ['dares', '/dares', 'Dares'],
   ['download', '/download', 'App'],
   ['manage', '/manage', 'Manage'],
 ];

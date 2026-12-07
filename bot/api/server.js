@@ -6,6 +6,7 @@ const config = require('../config');
 const { signToken, checkPassword, loginLimiter, requireAuth } = require('./auth');
 const occurrences = require('../services/occurrenceService');
 const taskService = require('../services/taskService');
+const dares = require('../services/dareService');
 const { ensureMembers } = require('../services/userService');
 const { isScheduledOn, assigneesOf } = require('../services/schedule');
 const {
@@ -173,7 +174,6 @@ router.get('/api/range', handle(async (req, res) => {
 // A week's score for both members, with every penalty listed.
 router.get('/api/week', handle(async (req, res) => {
   const week = weekKeyOf(req.query.week || todayKey());
-  const penalties = await Occurrence.find({ weekKey: week, penalty: { $gt: 0 } }).sort({ date: 1 }).lean();
   const members = await Promise.all(config.memberIds().map(async (userId) => {
     const score = await occurrences.weekScore(userId, week);
     return {
@@ -182,8 +182,8 @@ router.get('/api/week', handle(async (req, res) => {
       xp: score.points,
       score,
       excusesLeft: await occurrences.excusesLeft(userId, week),
-      // Every task missed this week (said no, short of target, or never answered).
-      penalties: penalties.filter((p) => p.userId === userId),
+      // Every task missed this week (said no, short of target, or never answered), with its cost.
+      penalties: await occurrences.weekPenalties(userId, week),
     };
   }));
   res.json({ weekKey: week, result: await WeekResult.findOne({ weekKey: week }).lean(), members });
@@ -291,6 +291,33 @@ function validateSchedule(type, schedule = {}) {
   }
   if (type === 'one-time' && !schedule.date) throw badRequest('schedule.date is required for one-time tasks');
 }
+
+// ==================== DARES ====================
+
+// The dare list (what the week's lower score may get) and the dares still owed.
+router.get('/api/dares', handle(async (req, res) => {
+  res.json({ dares: await dares.listDares(), owed: await dares.owedDares() });
+}));
+
+router.post('/api/dares', requireAuth, handle(async (req, res) => {
+  res.status(201).json(await dares.addDare(req.body?.text, req.userId));
+}));
+
+router.put('/api/dares/:id', requireAuth, handle(async (req, res) => {
+  res.json(await dares.updateDare(req.params.id, req.body?.text));
+}));
+
+router.delete('/api/dares/:id', requireAuth, handle(async (req, res) => {
+  await dares.deleteDare(req.params.id);
+  res.json({ success: true });
+}));
+
+// { userId, index, dare } → the owed list after removing that one.
+router.post('/api/dares/owed/done', requireAuth, handle(async (req, res) => {
+  const { userId, index, dare } = req.body || {};
+  if (!config.isMember(userId)) throw badRequest('userId must be one of you');
+  res.json({ owed: await dares.completeOwed(userId, index, dare) });
+}));
 
 // ==================== GOALS & STRUCTURE ====================
 

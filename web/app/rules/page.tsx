@@ -85,7 +85,7 @@ export default function RulesPage() {
               <div className="flex items-start gap-3">
                 <span className="text-blue-600 dark:text-blue-400 font-bold mt-1">•</span>
                 <p className="text-lg">
-                  You both start every week on <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded font-bold">100 points</span> and lose points for every task you don&apos;t do
+                  You both start every week on <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded font-bold">100 points</span> and lose points for the tasks you don&apos;t do. Each day is worth <span className="font-bold">15 points</span>, shared out over that day&apos;s tasks
                 </p>
               </div>
               <div className="flex items-start gap-3">
@@ -169,7 +169,7 @@ export default function RulesPage() {
                     <span className="text-2xl">❌</span>
                     <h3 className="font-bold text-lg text-red-700 dark:text-red-300">Click No</h3>
                   </div>
-                  <p>Costs 10 points. Streak resets to 0. Changed your mind? Switching to Yes before the day closes gives them back.</p>
+                  <p>Costs ⅔ of the task&apos;s share. Streak resets to 0. Changed your mind? Switching to Yes before the day closes gives it back.</p>
                 </div>
                 <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded-xl p-5 border border-yellow-200 dark:border-yellow-800">
                   <div className="flex items-center gap-2 mb-2">
@@ -183,7 +183,7 @@ export default function RulesPage() {
                     <span className="text-2xl">➕</span>
                     <h3 className="font-bold text-lg text-blue-700 dark:text-blue-300">Counter tasks</h3>
                   </div>
-                  <p>Tasks like &quot;2 job applications&quot; take ➕1 taps. Reaching the target counts as done; stopping short costs 10.</p>
+                  <p>Tasks like &quot;2 job applications&quot; take ➕1 taps. Reaching the target counts as done; stopping short costs ⅔ of its share, like a No.</p>
                 </div>
               </div>
               <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-5 border border-blue-200 dark:border-blue-800">
@@ -203,28 +203,36 @@ export default function RulesPage() {
                   How each task counts
                 </h2>
                 <p className="text-red-700 dark:text-red-300 text-lg font-semibold">
-                  🔥 Start on 100. Every task you skip takes points off.
+                  🔥 Start on 100. Every day is worth 15. Skip a task and you lose its share.
                 </p>
               </div>
             </div>
 
             <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 shadow-md">
-              <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">What each answer is worth</h3>
+              <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">A task&apos;s share</h3>
+              <p className="text-gray-700 dark:text-gray-300 mb-4">
+                15 ÷ the number of tasks you have that day. With 5 tasks each one is worth 3 points; with 7 tasks, about 2.1.
+                So it&apos;s the <span className="font-bold">part of your day</span> you skip that counts, not how many tasks you have —
+                ignoring a whole day costs everyone the same 15.
+              </p>
+              <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">What each answer costs</h3>
               <div className="divide-y divide-gray-200 dark:divide-gray-700 text-lg text-gray-700 dark:text-gray-300">
                 <div className="flex justify-between py-3"><span>✅ Done</span><span className="font-mono font-bold text-green-600 dark:text-green-400">0</span></div>
                 <div className="flex justify-between py-3"><span>🙏 Excused (2 per week)</span><span className="font-mono font-bold text-yellow-600 dark:text-yellow-400">0</span></div>
-                <div className="flex justify-between py-3"><span>❌ Said No · ➕ counter short of its target</span><span className="font-mono font-bold text-red-600 dark:text-red-400">−10</span></div>
-                <div className="flex justify-between py-3"><span>👻 Never answered by 6:00 AM</span><span className="font-mono font-bold text-red-600 dark:text-red-400">−15</span></div>
+                <div className="flex justify-between py-3"><span>❌ Said No · ➕ counter short of its target</span><span className="font-mono font-bold text-red-600 dark:text-red-400">−⅔ share</span></div>
+                <div className="flex justify-between py-3"><span>👻 Never answered by 6:00 AM</span><span className="font-mono font-bold text-red-600 dark:text-red-400">−1 share</span></div>
               </div>
             </div>
 
             <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 shadow-md">
               <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Example</h3>
               <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-6 space-y-3 font-mono text-sm">
-                <p>Monday, 4 tasks each. Zen does 3 and says No to Gym. Lily does 2, ignores Bible and finishes 1 of 2 job applications.</p>
-                <p className="ml-4">• Zen: 100 − 10 = <span className="font-bold">90</span></p>
-                <p className="ml-4">• Lily: 100 − 15 − 10 = <span className="font-bold text-red-600 dark:text-red-400">75</span></p>
-                <p>If the week ended there, Lily would get the dare.</p>
+                <p>Monday: Zen has 7 tasks (each worth 15 ÷ 7 ≈ 2.1), Lily has 5 (each worth 15 ÷ 5 = 3).</p>
+                <p>Zen ignores 2 tasks. Lily says No to Gym and ignores Bible.</p>
+                <p className="ml-4">• Zen: 100 − 2.1 − 2.1 = <span className="font-bold">95.7</span></p>
+                <p className="ml-4">• Lily: 100 − 2 − 3 = <span className="font-bold text-red-600 dark:text-red-400">95</span></p>
+                <p>Both skipped 2 tasks, but 2 of 5 is more of Lily&apos;s day than 2 of 7 is of Zen&apos;s. If the week ended there, Lily would get the dare.</p>
+                <p>Ignore a whole day and you lose 15, whoever you are. Ignore the whole week and you end on −5 — there&apos;s no floor.</p>
               </div>
             </div>
 
@@ -276,7 +284,7 @@ export default function RulesPage() {
                   </p>
                   <p className="text-lg flex items-start gap-2">
                     <span>🎁</span>
-                    <span>The lower score gets a random <span className="font-bold">dare</span> to complete</span>
+                    <span>The lower score gets a random <span className="font-bold">dare</span> from <a href="/dares" className="underline font-semibold">the dare list</a>, which you can both edit</span>
                   </p>
                 </div>
               </div>

@@ -55,16 +55,33 @@ const streakFrom = (occurrences) => {
   return streak;
 };
 
+const round1 = (n) => Math.round(n * 10) / 10;
+
+// What one task costs. A whole day is worth rules.penalty.ignored (15) points
+// to each person, split evenly over that person's tasks that day (excused
+// ones included, void ones not). A task never answered when its day closes
+// costs its full share; a "No", or a counter short of its target, costs
+// rules.penalty.missed / ignored (2/3) of it. So skipping 2 of 5 tasks costs
+// more than 2 of 7, and ignoring a whole day costs everyone the same 15.
+// dayCount: how many of this person's tasks that day count (see tasksPerDay).
+const costOf = (status, dayCount) => (dayCount ? penaltyFor(status) / dayCount : 0);
+
+// date -> number of tasks that share that day's points, for one person's rows.
+const tasksPerDay = (occurrences) => {
+  const counts = {};
+  for (const o of occurrences) if (o.status !== 'void') counts[o.date] = (counts[o.date] || 0) + 1;
+  return counts;
+};
+
 // The weekly score. Both start the week on rules.startXp (100) and lose
-// points for what they don't do: a "No" costs rules.penalty.missed (as does
-// a counter left short of its target when the day closes), a task never
-// answered by the time its day closes costs rules.penalty.ignored. Done,
-// excused and void tasks cost nothing. There is no floor, so there is always
-// a lower score at the end of the week. Also reported: atStake (what today's
-// open tasks would cost if left as they are when the day closes) and
-// percent, the share of tasks due so far that were finished.
+// points for what they don't do (see costOf). Done and excused tasks cost
+// nothing. There is no floor, so there is always a lower score at the end of
+// the week. Also reported: atStake (what today's open tasks would cost if
+// left as they are when the day closes) and percent, the share of tasks due
+// so far that were finished. Points are kept to one decimal.
 // occurrences: one person's rows for one week, any order.
 const scoreFrom = (occurrences, today) => {
+  const perDay = tasksPerDay(occurrences);
   let due = 0;
   let credit = 0;
   let lost = 0;
@@ -73,17 +90,18 @@ const scoreFrom = (occurrences, today) => {
   for (const o of occurrences) {
     if (o.status === 'void') continue;
     if (o.status === 'excused') { counts.excused++; continue; }
-    if (o.status === 'missed' || o.status === 'ignored') lost += o.penalty || penaltyFor(o.status);
+    if (o.status === 'missed' || o.status === 'ignored') lost += costOf(o.status, perDay[o.date]);
     if (o.date > today && o.status !== 'done') continue;
     due++;
     if (counts[o.status] !== undefined) counts[o.status]++;
     const target = o.target || 1;
     if (o.status === 'done') credit += 1;
     else if (target > 1 && o.progress > 0) credit += Math.min(o.progress / target, 0.99);
-    if (o.status === 'pending') atStake += penaltyFor(closedStatus(o));
+    if (o.status === 'pending') atStake += costOf(closedStatus(o), perDay[o.date]);
   }
   const percent = due ? Math.round((100 * credit) / due) : 0;
-  return { points: config.rules.startXp - lost, start: config.rules.startXp, lost, atStake, percent, due, ...counts };
+  const start = config.rules.startXp;
+  return { points: round1(start - lost), start, lost: round1(lost), atStake: round1(atStake), percent, due, ...counts };
 };
 
 // Applies an action to an occurrence's state and returns the new state.
@@ -125,6 +143,9 @@ module.exports = {
   startKeyOf,
   isScheduledOn,
   penaltyFor,
+  costOf,
+  tasksPerDay,
+  round1,
   closedStatus,
   streakFrom,
   scoreFrom,

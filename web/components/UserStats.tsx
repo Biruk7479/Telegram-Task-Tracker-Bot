@@ -1,7 +1,8 @@
 'use client';
 
-// One member's card: this week's points (both start on 100 and lose points
-// for tasks not done), what today could still cost, level and excuses left.
+// One member's card: this week's points (both start on 100; each day is
+// worth 15, shared over that day's tasks), what today could still cost,
+// level and excuses left.
 import { useEffect, useState } from 'react';
 import { apiService, User, WeekScore } from '../lib/api';
 

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { apiService, Task } from '@/lib/api';
+import { useConfirm } from './ConfirmDialog';
 
 interface TaskManagerProps {
   tasks: Task[];
@@ -23,6 +24,7 @@ export default function TaskManager({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [loading, setLoading] = useState(false);
+  const { confirm, dialog } = useConfirm();
 
   // Form state
   const [formData, setFormData] = useState({
@@ -93,9 +95,44 @@ export default function TaskManager({
     }
   };
 
+  // What the edit form would change, in words, for the confirmation.
+  const describeChanges = (task: Task) => {
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const who = (ids?: string[]) => (!ids || ids.length !== 1 ? 'Both' : ids[0] === currentUserId ? 'Me' : 'Partner');
+    const whoLabel = { me: 'Me', partner: 'Partner', both: 'Both' }[formData.assignedTo];
+    const changes: string[] = [];
+    if (formData.name !== task.name) changes.push(`Name: “${task.name}” → “${formData.name}”`);
+    if (formData.description !== (task.description || '')) changes.push('Description changed');
+    if (formData.type !== 'flexible' && formData.time !== (task.schedule?.time || '')) changes.push(`Time: ${task.schedule?.time || '—'} → ${formData.time}`);
+    if ((formData.type === 'weekly' || formData.type === 'custom')
+      && formData.days.join() !== (task.schedule?.days || []).join()) {
+      changes.push(`Days: ${(task.schedule?.days || []).map((d) => dayNames[d]).join(', ') || '—'} → ${formData.days.map((d) => dayNames[d]).join(', ')}`);
+    }
+    if (formData.type === 'one-time' && formData.date !== String(task.schedule?.date || '').slice(0, 10)) changes.push(`Date → ${formData.date}`);
+    if (whoLabel !== who(task.assignedTo)) changes.push(`Who: ${who(task.assignedTo)} → ${whoLabel}`);
+    return changes;
+  };
+
   const handleUpdateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTask) return;
+
+    const changes = describeChanges(editingTask);
+    if (!changes.length) {
+      setEditingTask(null);
+      return;
+    }
+    const ok = await confirm({
+      title: `Save changes to “${editingTask.name}”?`,
+      body: (
+        <>
+          <ul className="list-disc pl-5 space-y-1">{changes.map((c) => <li key={c}>{c}</li>)}</ul>
+          <p className="mt-3">Past days keep their history; the change applies from today.</p>
+        </>
+      ),
+      confirmLabel: 'Save changes',
+    });
+    if (!ok) return;
 
     setLoading(true);
 
@@ -140,7 +177,14 @@ export default function TaskManager({
   };
 
   const handleDeleteTask = async (taskId: string) => {
-    if (!confirm('Are you sure you want to delete this task?')) return;
+    const task = tasks.find((t) => t._id === taskId);
+    const ok = await confirm({
+      title: `Delete “${task?.name ?? 'this task'}”?`,
+      body: 'Past days keep their history. Today’s unanswered copy stops counting, and it won’t come back.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
 
     setLoading(true);
 
@@ -188,6 +232,7 @@ export default function TaskManager({
 
   return (
     <div className="space-y-4">
+      {dialog}
       {/* Create Task Button */}
       {!showCreateForm && !editingTask && (
         <button

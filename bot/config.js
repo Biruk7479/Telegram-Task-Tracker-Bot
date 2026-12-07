@@ -33,15 +33,17 @@ module.exports = {
     port: process.env.PORT || process.env.API_PORT || 3001,
     secret: process.env.API_SECRET,
   },
-  // Both start each week on startXp points and lose a penalty for every task
-  // not done (see scoreFrom in services/schedule.js); the lower score when the
-  // week settles gets a dare. maxScore is the same 100, for bars.
+  // Both start each week on startXp points. A day is worth penalty.ignored
+  // points, split over that person's tasks that day; a missed task costs
+  // penalty.missed / penalty.ignored of its share (see costOf in
+  // services/schedule.js). The lower score when the week settles gets a dare.
+  // maxScore is the same 100, for bars.
   rules: {
     maxScore: 100,
     startXp: 100,
     penalty: {
-      missed: 10,  // answered "No", or a counter task short of its target
-      ignored: 15, // never answered before the day closed
+      missed: 10,  // per whole day: answered "No", or a counter short of its target
+      ignored: 15, // per whole day: never answered before the day closed
     },
     excusesPerWeek: 2,
     closeHour: 6,         // a day stays open until 06:00 the next morning

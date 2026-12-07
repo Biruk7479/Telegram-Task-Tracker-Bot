@@ -1,11 +1,11 @@
 const config = require('../config');
-const rewards = require('../data/rewards.json');
+const { pickDare } = require('./dareService');
 const { Task, User, Occurrence, XpAdjustment, WeekResult, Meta } = require('../database/models');
 const {
   todayKey, addDays, weekKeyOf, isDayOpen, closeInstant, latestClosableDay, localParts, normalizeTime,
 } = require('../utils/time');
 const {
-  assigneesOf, isScheduledOn, closedStatus, penaltyFor, streakFrom, scoreFrom, nextState,
+  assigneesOf, isScheduledOn, closedStatus, penaltyFor, streakFrom, scoreFrom, nextState, costOf, tasksPerDay, round1,
 } = require('./schedule');
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -243,8 +243,8 @@ async function weekScore(userId, weekKey, now = new Date()) {
     { $group: { _id: null, total: { $sum: '$amount' } } },
   ]);
   if (adj?.total) {
-    score.points -= adj.total;
-    score.lost += adj.total;
+    score.points = round1(score.points - adj.total);
+    score.lost = round1(score.lost + adj.total);
   }
   return score;
 }
@@ -252,6 +252,16 @@ async function weekScore(userId, weekKey, now = new Date()) {
 // The week's points (100 minus penalties), under the name every reader uses.
 async function weeklyXp(userId, weekKey, now = new Date()) {
   return (await weekScore(userId, weekKey, now)).points;
+}
+
+// One person's missed tasks for a week, oldest first, each with `cost`: the
+// points it took off (see costOf).
+async function weekPenalties(userId, weekKey) {
+  const rows = await Occurrence.find({ userId: String(userId), weekKey }).sort({ date: 1, time: 1 }).lean();
+  const perDay = tasksPerDay(rows);
+  return rows
+    .filter((o) => o.status === 'missed' || o.status === 'ignored')
+    .map((o) => ({ ...o, cost: round1(costOf(o.status, perDay[o.date])) }));
 }
 
 async function excusesLeft(userId, weekKey) {
@@ -336,7 +346,7 @@ async function settleWeek(weekKey) {
   const isTie = a.xp === b.xp;
   const winner = isTie ? null : (a.xp > b.xp ? a : b);
   const loser = isTie ? null : (winner === a ? b : a);
-  const reward = isTie ? null : rewards.rewards[Math.floor(Math.random() * rewards.rewards.length)];
+  const reward = isTie ? null : await pickDare();
 
   try {
     await WeekResult.create({
@@ -400,7 +410,8 @@ async function daySummaries(from, to, now = new Date()) {
       const done = own.filter((o) => o.status === 'done').length;
       const failed = own.filter((o) => o.status === 'missed' || o.status === 'ignored').length;
       const pending = own.filter((o) => o.status === 'pending').length;
-      const penalty = own.reduce((sum, o) => sum + (o.penalty || 0), 0);
+      // Points lost that day (see costOf); rows here never include void ones.
+      const penalty = round1(own.reduce((sum, o) => sum + (o.status === 'missed' || o.status === 'ignored' ? costOf(o.status, own.length) : 0), 0));
 
       if (date > today) {
         const projected = tasks.filter((t) => assigneesOf(t).includes(userId) && isScheduledOn(t, date)
@@ -435,6 +446,7 @@ module.exports = {
   closeDay,
   closeDueDays,
   weeklyXp,
+  weekPenalties,
   weekScore,
   archivePastOneTime,
   excusesLeft,

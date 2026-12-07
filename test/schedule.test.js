@@ -86,18 +86,18 @@ test('closing: nothing at all is ignored, partial progress is missed', () => {
   assert.equal(closedStatus({ progress: 1 }), 'missed');
 });
 
-test('score: start on 100, lose 10 for a No and 15 for an unanswered task, no floor', () => {
-  const { scoreFrom } = require('../bot/services/schedule');
+test('score: start on 100, each day worth 15 split over that day\'s tasks, no floor', () => {
+  const { scoreFrom, costOf } = require('../bot/services/schedule');
   const day = (date, status, extra = {}) => ({ date, status, target: 1, progress: 0, ...extra });
   const today = '2026-10-14';
   const rows = [
     day('2026-10-12', 'done'),
-    day('2026-10-12', 'ignored'),
-    day('2026-10-13', 'missed'),
+    day('2026-10-12', 'ignored'), // 1 of 2 that day: 15 / 2 = 7.5
+    day('2026-10-13', 'missed'), // said No, 1 of 2 (the excused one still counts): 10 / 2 = 5
     day('2026-10-13', 'excused'),
     day('2026-10-13', 'void'),
-    day('2026-10-14', 'pending'),
-    day('2026-10-14', 'pending', { target: 2, progress: 1 }), // half a counter
+    day('2026-10-14', 'pending'), // would be ignored: 7.5
+    day('2026-10-14', 'pending', { target: 2, progress: 1 }), // would be missed: 5
     day('2026-10-15', 'pending'), // tomorrow: not due yet
     day('2026-10-16', 'done'), // finished early: counts
   ];
@@ -106,13 +106,21 @@ test('score: start on 100, lose 10 for a No and 15 for an unanswered task, no fl
   assert.equal(s.done, 2);
   assert.equal(s.excused, 1);
   assert.equal(s.percent, Math.round((100 * 2.5) / 6));
-  assert.equal(s.lost, 25, 'one ignored (15) and one missed (10)');
-  assert.equal(s.points, 75);
-  assert.equal(s.atStake, 15 + 10, "today's untouched task would be ignored, the half counter missed");
+  assert.equal(s.lost, 12.5);
+  assert.equal(s.points, 87.5);
+  assert.equal(s.atStake, 12.5);
   assert.deepEqual(scoreFrom([], today), {
     points: 100, start: 100, lost: 0, atStake: 0, percent: 0, due: 0, done: 0, missed: 0, ignored: 0, excused: 0, pending: 0,
   });
-  assert.equal(scoreFrom([day(today, 'done')], today).points, 100);
-  const bad = Array.from({ length: 8 }, () => day('2026-10-12', 'ignored'));
-  assert.equal(scoreFrom(bad, today).points, -20, 'goes below zero so there is still a lower score');
+
+  // Fairness: the same 2 skipped tasks cost more out of 5 than out of 7.
+  assert.equal(Math.round(2 * costOf('ignored', 5) * 10) / 10, 6);
+  assert.equal(Math.round(2 * costOf('ignored', 7) * 10) / 10, 4.3);
+  // A whole day ignored costs 15 whatever the number of tasks.
+  const wholeDay = (n) => scoreFrom(Array.from({ length: n }, () => day('2026-10-12', 'ignored')), today).lost;
+  assert.equal(wholeDay(5), 15);
+  assert.equal(wholeDay(7), 15);
+  // A whole week ignored goes below zero, so there is still a lower score.
+  const week = ['12', '13', '14', '15', '16', '17', '18'].map((d) => day(`2026-10-${d}`, 'ignored'));
+  assert.equal(scoreFrom(week, '2026-10-18').points, -5);
 });

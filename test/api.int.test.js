@@ -146,4 +146,45 @@ test('api', { skip }, async (t) => {
     assert.ok(day, 'today has the task');
     assert.ok('completed' in day.scheduledTasks[0] && 'status' in day.scheduledTasks[0]);
   });
+
+  await t.test('dares: starter samples once, members can add, edit, remove and settle owed ones', async () => {
+    const first = (await call('GET', '/api/dares')).body;
+    assert.ok(first.dares.length >= 10, 'starts with the sample dares');
+    assert.deepEqual(first.owed, []);
+
+    assert.equal((await call('POST', '/api/dares', { text: 'Sing in the rain' })).status, 401, 'writing needs a login');
+    const { token } = await login('lily-pass');
+    assert.equal((await call('POST', '/api/dares', { text: '   ' }, token)).status, 400);
+    const added = await call('POST', '/api/dares', { text: '  Sing   in the rain ' }, token);
+    assert.equal(added.status, 201);
+    assert.equal(added.body.text, 'Sing in the rain');
+    assert.equal(added.body.addedByName, 'Lily');
+
+    const edited = await call('PUT', `/api/dares/${added.body._id}`, { text: 'Sing in the rain for 1 min' }, token);
+    assert.equal(edited.body.text, 'Sing in the rain for 1 min');
+    assert.equal((await call('DELETE', `/api/dares/${added.body._id}`, null, token)).status, 200);
+    assert.equal((await call('DELETE', `/api/dares/${added.body._id}`, null, token)).status, 404);
+
+    // Removing every dare does not bring the samples back.
+    for (const d of (await call('GET', '/api/dares')).body.dares) await call('DELETE', `/api/dares/${d._id}`, null, token);
+    assert.equal((await call('GET', '/api/dares')).body.dares.length, 0);
+
+    // An owed dare can be marked done once.
+    await models.User.updateOne({ telegramId: ZEN }, { $set: { pendingRewards: ['Cook dinner'] } });
+    const { owed } = (await call('GET', '/api/dares')).body;
+    assert.deepEqual(owed.map((o) => [o.name, o.dare, o.index]), [['Zen', 'Cook dinner', 0]]);
+    const done = await call('POST', '/api/dares/owed/done', { userId: ZEN, index: 0, dare: 'Cook dinner' }, token);
+    assert.equal(done.status, 200);
+    assert.deepEqual(done.body.owed, []);
+    assert.equal((await call('POST', '/api/dares/owed/done', { userId: ZEN, index: 0, dare: 'Cook dinner' }, token)).status, 409);
+  });
+
+  await t.test('week view lists each missed task with what it cost', async () => {
+    const res = await call('GET', '/api/week');
+    assert.equal(res.status, 200);
+    for (const m of res.body.members) {
+      assert.equal(typeof m.score.points, 'number');
+      for (const p of m.penalties) assert.equal(typeof p.cost, 'number');
+    }
+  });
 });

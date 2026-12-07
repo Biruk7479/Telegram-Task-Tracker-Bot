@@ -150,6 +150,14 @@ const metaSchema = new mongoose.Schema({
   value: { type: mongoose.Schema.Types.Mixed },
 });
 
+// A dare the loser of a week may get (picked at random when the week
+// settles). Both members can add, edit and remove them.
+const dareSchema = new mongoose.Schema({
+  text: { type: String, required: true, trim: true, maxlength: 200 },
+  addedBy: { type: String, default: '' }, // telegramId, '' for the starter samples
+  createdAt: { type: Date, default: Date.now },
+});
+
 const User = mongoose.model('User', userSchema);
 const Task = mongoose.model('Task', taskSchema);
 const Completion = mongoose.model('Completion', completionSchema);
@@ -159,5 +167,6 @@ const WeekResult = mongoose.model('WeekResult', weekResultSchema);
 const Goal = mongoose.model('Goal', goalSchema);
 const Structure = mongoose.model('Structure', structureSchema);
 const Meta = mongoose.model('Meta', metaSchema);
+const Dare = mongoose.model('Dare', dareSchema);
 
-module.exports = { User, Task, Completion, Occurrence, XpAdjustment, WeekResult, Goal, Structure, Meta };
+module.exports = { User, Task, Completion, Occurrence, XpAdjustment, WeekResult, Goal, Structure, Meta, Dare };

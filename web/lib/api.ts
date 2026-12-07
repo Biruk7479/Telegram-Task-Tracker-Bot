@@ -112,8 +112,10 @@ export interface CalendarDay {
   tasksFailed: number;
 }
 
-// Both start the week on `start` (100) points and lose a penalty for every
-// task not done; `atStake` is what today's open tasks would cost.
+// Both start the week on `start` (100) points. Each day is worth 15 points,
+// split over that person's tasks that day: a task never answered costs its
+// full share, a No (or a counter short of its target) 2/3 of it. `atStake`
+// is what today's open tasks would cost if the day closed now.
 export interface WeekScore {
   points: number;
   start: number;
@@ -127,6 +129,21 @@ export interface WeekScore {
   ignored: number;
   excused: number;
   pending: number;
+}
+
+// What the lower score may have to do; both can edit the list.
+export interface Dare {
+  _id: string;
+  text: string;
+  addedBy: string;
+  addedByName: string;
+}
+
+export interface OwedDare {
+  userId: string;
+  name: string;
+  index: number;
+  dare: string;
 }
 
 export interface WeekReport {
@@ -170,6 +187,27 @@ export const apiService = {
   getWeek: async (week?: string): Promise<WeekReport> => {
     const response = await api.get('/api/week', { params: week ? { week } : {} });
     return response.data;
+  },
+
+  // Dares: the list the week's lower score gets one from, and those owed.
+  getDares: async (): Promise<{ dares: Dare[]; owed: OwedDare[] }> => {
+    const response = await api.get('/api/dares');
+    return response.data;
+  },
+  addDare: async (text: string): Promise<Dare> => {
+    const response = await api.post('/api/dares', { text });
+    return response.data;
+  },
+  updateDare: async (id: string, text: string): Promise<Dare> => {
+    const response = await api.put(`/api/dares/${id}`, { text });
+    return response.data;
+  },
+  deleteDare: async (id: string): Promise<void> => {
+    await api.delete(`/api/dares/${id}`);
+  },
+  completeOwedDare: async (owed: OwedDare): Promise<OwedDare[]> => {
+    const response = await api.post('/api/dares/owed/done', { userId: owed.userId, index: owed.index, dare: owed.dare });
+    return response.data.owed;
   },
 
   // Log in as one member; the token is attached to every later request.

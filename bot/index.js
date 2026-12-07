@@ -193,6 +193,7 @@ I'll help you and your partner stay productive and accountable!
 /edittask - Edit an existing task
 /listtasks - View all active tasks
 /deletetask - Remove a task
+/dares - The dare list and dares still owed
 /markdone - Mark a task as completed in advance
 /mystats - Your score, level and streaks
 /leaderboard - Compare progress
@@ -240,12 +241,13 @@ When it's time to complete a task, I'll ask both of you if you completed it. Rep
 
 *How the score works*
 • *Weekly score*: you both start the week on ${config.rules.startXp} points.
-• *Said No*: −${config.rules.penalty.missed}. A counter short of its target when the day closes: −${config.rules.penalty.missed}.
-• *Never answered* by the time the day closes: −${config.rules.penalty.ignored}.
-• *Excuse*: costs nothing, ${config.rules.excusesPerWeek} per week
+• *Each day is worth ${config.rules.penalty.ignored} points*, split evenly over your tasks that day (5 tasks → 3 each, 7 tasks → about 2.1 each).
+• *Never answered* when the day closes: you lose that task's full share.
+• *Said No*, or a counter short of its target: you lose ⅔ of it.
+• Done or excused: nothing lost. Excuses: ${config.rules.excusesPerWeek} per week
 • *Deadline*: a day stays open until 0${config.rules.closeHour}:00 the next morning
 • *Winner*: the higher score when the week settles (Monday 0${config.rules.closeHour}:00) levels up!
-• *Lower score*: gets a dare (*Penalty Task*).
+• *Lower score*: gets a random dare from the list (see /dares; edit it in the app or on the website).
 
 *Checklists*
 Every morning (${config.rules.digest.morning}) and evening (${config.rules.digest.evening}) I post each of your days as a checklist — tap a task to tick it, tap again to untick.
@@ -259,6 +261,7 @@ Every morning (${config.rules.digest.morning}) and evening (${config.rules.diges
 • /markdone - Mark a task as completed in advance (no confirmation needed)
 • /listtasks - View all active tasks
 • /deletetask - Remove a task
+• /dares - The dare list and dares still owed
 • /stop - Cancel any ongoing action
 • /mystats - Your score, level and streaks
 • /app - Download or update the Lizen phone app
@@ -305,7 +308,7 @@ const weekReportMessage = (result) => {
     message += `🔥 Score: \`${result.winnerXp} pts\`\n\n`;
     message += `📉 *Runner-up: ${result.loser}*\n`;
     message += `💀 Score: \`${result.loserXp} pts\`\n\n`;
-    message += `🚨 *PENALTY TASK* 🚨\n`;
+    message += `🎲 *${result.loser}'s DARE* 🎲\n`;
     message += `"${result.reward}"\n\n`;
     message += '😈 _Better luck next week!_\n';
   }
@@ -367,6 +370,19 @@ command('today', async (msg) => {
 command('app', (msg) => send(msg.chat.id,
   `📱 <b>Lizen for Android</b>\nHome-screen widgets you can tick tasks from, reminders and the weekly duel.\n\n<a href="${downloadUrl}">Download or update the app</a>`,
   { parse_mode: 'HTML', disable_web_page_preview: true }));
+
+// Command: /dares — the list the loser's dare is picked from, and dares owed.
+command('dares', async (msg) => {
+  const { listDares, owedDares } = require('./services/dareService');
+  const [list, owed] = await Promise.all([listDares(), owedDares()]);
+  let text = '🎲 <b>Dares</b>\nThe lower score each week gets one of these at random.\n\n';
+  if (owed.length) {
+    text += '🚨 <b>Still owed</b>\n' + owed.map((o) => `• ${esc(o.name)}: ${esc(o.dare)}`).join('\n') + '\n\n';
+  }
+  text += list.length ? list.map((d, i) => `${i + 1}. ${esc(d.text)}`).join('\n') : '<i>The list is empty — add some in the app or on the website.</i>';
+  text += `\n\n<i>Add, edit or remove dares in the app (Week tab) or on the website.</i>`;
+  send(msg.chat.id, text, { parse_mode: 'HTML', disable_web_page_preview: true });
+});
 
 // Command: /addtask
 command('addtask', (msg) => {
@@ -981,17 +997,24 @@ bot.on('message', async (msg) => {
         break;
 
         
-      case 'delete_task':
-        const deleted = await deleteTask(text.trim());
-        
-        if (deleted) {
-          bot.sendMessage(chatId, '✅ Task deleted successfully!');
-        } else {
-          bot.sendMessage(chatId, '❌ Task not found. Please check the ID and try again.');
-        }
-        
+      case 'delete_task': {
+        const { getTaskById: findTask } = require('./services/taskService');
+        const target = await findTask(text.trim()).catch(() => null);
         delete conversationStates[userId];
+        if (!target || target.active === false) {
+          bot.sendMessage(chatId, '❌ Task not found. Please check the ID and try again.');
+          break;
+        }
+        // Ask before deleting: a wrong ID pasted here would otherwise remove a task for good.
+        bot.sendMessage(chatId, `🗑 Delete <b>${esc(target.name)}</b>?\n\nPast days keep their history; today's unanswered copy stops counting.`, {
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [[
+            { text: '🗑 Yes, delete it', callback_data: `deltask|${target._id}` },
+            { text: 'Keep it', callback_data: 'deltask|no' },
+          ]] },
+        });
         break;
+      }
         
       case 'edit_task_select':
         const { getTaskById } = require('./services/taskService');
@@ -1263,6 +1286,21 @@ bot.on('callback_query', async (query) => {
     return;
   }
   
+  // Delete confirmation: deltask|<taskId> or deltask|no
+  if (data.startsWith('deltask|')) {
+    const id = data.slice('deltask|'.length);
+    bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: query.message.message_id }).catch(() => {});
+    if (id === 'no') {
+      bot.answerCallbackQuery(query.id, { text: 'Kept it' }).catch(() => {});
+      bot.sendMessage(chatId, '👍 Nothing deleted.');
+      return;
+    }
+    const deleted = await deleteTask(id).catch(() => null);
+    bot.answerCallbackQuery(query.id).catch(() => {});
+    bot.sendMessage(chatId, deleted ? `✅ Deleted <b>${esc(deleted.name || 'the task')}</b>.` : '❌ That task was already gone.', { parse_mode: 'HTML' });
+    return;
+  }
+
   // Handle edit task buttons
   if (data.startsWith('edit_')) {
     const state = conversationStates[userId];
@@ -1292,6 +1330,25 @@ bot.on('callback_query', async (query) => {
       state.step = 'edit_task_schedule';
       bot.sendMessage(chatId, '📅 Enter the new days (format: Mon,Wed,Fri or M,W,F):');
     } else if (data === 'edit_done') {
+      // Show what will change and ask before saving.
+      const d = state.editTaskData;
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      let summary = `💾 <b>Save these changes?</b>\n\n<b>${esc(d.name)}</b>\n`;
+      if (d.description) summary += `<i>${esc(d.description)}</i>\n`;
+      if (d.schedule?.time) summary += `Time: <code>${esc(d.schedule.time)}</code>\n`;
+      if (d.schedule?.date) summary += `Date: <code>${new Date(d.schedule.date).toISOString().slice(0, 10)}</code>\n`;
+      if (d.schedule?.days?.length) summary += `Days: <code>${d.schedule.days.map((x) => dayNames[x]).join(', ')}</code>\n`;
+      bot.sendMessage(chatId, summary, {
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [[
+          { text: '✅ Save', callback_data: 'edit_save' },
+          { text: '✖️ Discard', callback_data: 'edit_cancel' },
+        ]] },
+      });
+    } else if (data === 'edit_cancel') {
+      delete conversationStates[userId];
+      bot.sendMessage(chatId, '✖️ Changes discarded. The task is unchanged.');
+    } else if (data === 'edit_save') {
       // Save all changes
       const updated = await updateTask(state.editTaskId, {
         name: state.editTaskData.name,
@@ -1398,7 +1455,7 @@ async function handleAnswer(query, { taskId, ownerId, date, action }) {
     if (streak > 1) responseMessage += `\nStreak: <code>${streak}</code> 🔥`;
     responseMessage += `\nThis week: <code>${score} pts</code>`;
   } else if (o.status === 'missed') {
-    responseMessage = `❌ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)}: not done (−${config.rules.penalty.missed}).\nThis week: <code>${score} pts</code>`;
+    responseMessage = `❌ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)}: not done.\nThis week: <code>${score} pts</code>`;
   } else if (o.status === 'excused') {
     responseMessage = `🙏 <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)} used an excuse (${excuses} left this week). It won't count against the score.`;
   }

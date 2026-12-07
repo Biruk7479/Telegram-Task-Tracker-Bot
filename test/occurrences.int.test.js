@@ -67,8 +67,8 @@ test('occurrences', { skip }, async (t) => {
     assert.equal(closed.length, 3); // Zen jobs, Lily bible, Lily jobs
     assert.equal((await get(jobs._id, ZEN, MON)).status, 'missed');
     assert.equal((await get(bible._id, LILY, MON)).status, 'ignored');
-    assert.equal(await occ.weeklyXp(ZEN, MON), 90); // counter short of target: −10
-    assert.equal(await occ.weeklyXp(LILY, MON), 70); // both never answered: −15 each
+    assert.equal(await occ.weeklyXp(ZEN, MON), 95); // counter short, 1 of 2 tasks: 10 / 2
+    assert.equal(await occ.weeklyXp(LILY, MON), 85); // the whole day never answered: 15
     assert.equal((await get(bible._id, LILY, MON)).penalty, 15);
   });
 
@@ -154,7 +154,8 @@ test('occurrences', { skip }, async (t) => {
     const [result] = await occ.settleWeeks(monday);
     assert.equal(result.winner, 'Zen');
     assert.equal(result.winnerXp, 100); // 7 of 7 done, nothing lost
-    assert.equal(result.loserXp, 100 - 7 * 15); // 7 never answered: -5, below zero
+    assert.equal(result.loserXp, 100 - 7 * 15); // 7 days never answered: -5, below zero
+    assert.equal(typeof result.reward, 'string', 'a dare from the list');
     assert.deepEqual(await occ.settleWeeks(monday), [], 'never twice');
     assert.equal((await User.findOne({ telegramId: ZEN })).level, 2);
     assert.equal((await User.findOne({ telegramId: LILY })).pendingRewards.length, 1);
