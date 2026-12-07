@@ -140,10 +140,12 @@ every 2 minutes keeps it running (every 5 minutes is too close to the 300-second
 
 ```bash
 cd ~/repositories/private/backendAdvanced-telegram-task-tracker && git pull --ff-only origin main
-pkill -f 'lsnode:.*backendAdvanced-telegram-task-tracker'   # the next request starts it with the new code
+pkill -f 'lsnode:.*backendAdvanced-telegram'   # the next request starts it with the new code
 curl -s https://aauaiandrobotics.com/repositories/private/backendAdvanced-telegram-task-tracker/api/health
 ```
 
+The process title is cut short (`lsnode:/home/…/backendAdvanced-telegram-task-t`), so match only the start
+of the folder name; check with `ps -eo pid,lstart,args | grep lsnode` that the start time changed.
 `touch tmp/restart.txt` is not enough here: with the keep-alive running, the old process never goes idle,
 so it keeps serving the old code.
 
