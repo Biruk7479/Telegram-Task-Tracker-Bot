@@ -82,8 +82,10 @@ export const contribute = (session: Session, goalId: string, amount: number, not
 // ---------- app updates ----------
 // New versions are published as GitHub releases with the APK attached; the
 // website's Download page and this check both read the latest one.
-export const RELEASES_REPO = 'Biruk7479/Telegram-Task-Tracker-Bot';
-export const DOWNLOAD_PAGE = 'https://aj-and-lis-task-tracker.vercel.app/download';
+// The app is downloaded from the website, which keeps a small version file
+// (/app/latest.json) next to the APK. The update check reads that file.
+export const SITE = 'https://aj-and-lis-task-tracker.vercel.app';
+export const DOWNLOAD_PAGE = `${SITE}/download`;
 
 export interface Release {
   version: string;
@@ -97,19 +99,16 @@ export async function fetchLatestRelease(timeoutMs = 10000): Promise<Release | n
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`https://api.github.com/repos/${RELEASES_REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json' },
-      signal: controller.signal,
-    });
+    const res = await fetch(`${SITE}/app/latest.json`, { signal: controller.signal, cache: 'no-store' });
     if (!res.ok) return null;
     const r = await res.json();
-    const apk = (r.assets ?? []).find((a: { name: string }) => a.name.endsWith('.apk'));
+    if (!r?.version) return null;
     return {
-      version: String(r.tag_name ?? '').replace(/^v/, ''),
-      notes: r.body ?? '',
-      url: r.html_url,
-      apkUrl: apk?.browser_download_url ?? null,
-      publishedAt: r.published_at,
+      version: String(r.version),
+      notes: r.notes ?? '',
+      url: DOWNLOAD_PAGE,
+      apkUrl: r.apk ? new URL(r.apk, SITE).toString() : null,
+      publishedAt: r.publishedAt ?? '',
     };
   } catch {
     return null;

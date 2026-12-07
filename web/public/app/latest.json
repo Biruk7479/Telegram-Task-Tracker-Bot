@@ -1,0 +1,8 @@
+{
+  "version": "1.2.1",
+  "apk": "/app/Lizen-1.2.1.apk",
+  "size": 26781633,
+  "sha256": "da3dfb2c64952ac7bca78089baa39c190e1b5c2dcb5c756e05fdbcd9722df356",
+  "publishedAt": "2026-12-08T00:30:00+03:00",
+  "notes": "## New in 1.2.1\n- **Home-screen widgets fixed**: they now draw and tick on real phones (1.2.0's widgets stayed blank).\n- **Downloads straight from this website**, about half the size it was, and update checks come from here too.\n\n## Widgets you can actually tick\n- **Ticking from widgets works, every time.** A tap is saved on your phone straight away and every widget shows it at once; it's sent to the server in the background and retried if the server is slow or you have no signal. Tap a ticked task again to untick it.\n- **New \"My today\" look**, like the Reminder app: round checkboxes, the time under each task (red when overdue), a + button to add a task, and the list scrolls.\n- **Three new widgets:** *Next up*, *Progress* and *Together*.\n\n## Make them yours\n- New **Widgets** tab with live previews of all nine widgets, glass, solid or colourful backgrounds, a transparency slider, 8 accent colours and three text sizes.\n\n## A score that goes up\n- Your weekly score is now the **% of this week's tasks you've finished**, so every tick raises it."
+}

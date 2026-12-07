@@ -94,7 +94,7 @@ This command executes:
 
 `mobile/` is an Expo (React Native) Android app with the one-screen Board and nine
 home-screen widgets you can tick tasks from. See [mobile/README.md](mobile/README.md) for building
-and releasing the APK; the website's `/download` page always offers the latest GitHub release.
+and releasing the APK; the website's `/download` page serves the APK from `web/public/app/` and always offers the version in `latest.json`.
 
 ## How scoring works
 

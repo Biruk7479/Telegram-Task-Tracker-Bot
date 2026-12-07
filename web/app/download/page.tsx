@@ -1,37 +1,21 @@
 'use client';
 
-// Download / update page for the Lizen Android app. Versions are GitHub
-// releases with the APK attached, so publishing a release is all it takes for
-// the update to show up here (and in the app, which links to this page with
-// ?installed=<its version> so the page can say exactly what changes).
+// Download / update page for the Lizen Android app. The APK is served from
+// this site (public/app/), with public/app/latest.json describing the current
+// version. The app reads the same file to know when an update is out, and
+// links here with ?installed=<its version> so the page can say what changes.
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import SiteNav from '../../components/SiteNav';
 
-const REPO = 'Biruk7479/Telegram-Task-Tracker-Bot';
-
 interface Release {
   version: string;
-  name: string;
   notes: string;
-  url: string;
-  apkUrl: string | null;
+  apkUrl: string;
   apkSize: number | null;
+  sha256?: string;
   publishedAt: string;
 }
-
-const toRelease = (r: any): Release => {
-  const apk = (r.assets ?? []).find((a: any) => String(a.name).endsWith('.apk'));
-  return {
-    version: String(r.tag_name ?? '').replace(/^v/, ''),
-    name: r.name || r.tag_name,
-    notes: r.body ?? '',
-    url: r.html_url,
-    apkUrl: apk?.browser_download_url ?? null,
-    apkSize: apk?.size ?? null,
-    publishedAt: r.published_at,
-  };
-};
 
 const isNewer = (latest: string, current: string) => {
   const a = latest.split('.').map(Number);
@@ -218,26 +202,24 @@ const FEATURES = [
 ];
 
 export default function DownloadPage() {
-  const [releases, setReleases] = useState<Release[] | null>(null);
+  const [latest, setLatest] = useState<Release | null>(null);
   const [failed, setFailed] = useState(false);
   const [installed, setInstalled] = useState<string | null>(null);
 
   useEffect(() => {
     setInstalled(new URLSearchParams(window.location.search).get('installed'));
-    fetch(`https://api.github.com/repos/${REPO}/releases?per_page=8`, { headers: { Accept: 'application/vnd.github+json' } })
+    fetch('/app/latest.json', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
-      .then((list: any[]) => setReleases(list.filter((r) => !r.draft && !r.prerelease).map(toRelease)))
+      .then((r) => setLatest({ version: r.version, notes: r.notes ?? '', apkUrl: r.apk, apkSize: r.size ?? null, sha256: r.sha256, publishedAt: r.publishedAt }))
       .catch(() => setFailed(true));
   }, []);
 
-  const latest = releases?.[0] ?? null;
   const hasUpdate = useMemo(
     () => !!(latest && installed && isNewer(latest.version, installed)),
     [latest, installed],
   );
   const upToDate = !!(latest && installed && !hasUpdate);
-  const noRelease = releases !== null && releases.length === 0;
-  const directUrl = latest?.apkUrl ?? `https://github.com/${REPO}/releases/latest`;
+  const directUrl = latest?.apkUrl ?? '#';
 
   return (
     <div className="min-h-screen">
@@ -274,7 +256,7 @@ export default function DownloadPage() {
               </p>
             </div>
             {hasUpdate ? (
-              <a href={directUrl} className="inline-flex justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow hover:bg-emerald-700 transition">
+              <a href={directUrl} download className="inline-flex justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow hover:bg-emerald-700 transition">
                 Update to v{latest.version}
               </a>
             ) : null}
@@ -302,7 +284,7 @@ export default function DownloadPage() {
 
               <div className="mt-8 flex flex-col sm:flex-row gap-3">
                 <a
-                  href={directUrl}
+                  href={directUrl} download
                   className="group inline-flex items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#3B6FE0] to-[#2F9E6A] px-7 py-4 text-lg font-semibold text-white shadow-lg shadow-blue-500/25 hover:shadow-xl hover:brightness-110 transition"
                 >
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition group-hover:translate-y-0.5"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" /></svg>
@@ -317,8 +299,7 @@ export default function DownloadPage() {
               <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
                 {latest
                   ? `Version ${latest.version} · ${formatDate(latest.publishedAt)}${latest.apkSize ? ` · ${formatSize(latest.apkSize)}` : ''} · Android 8 or newer`
-                  : failed ? 'Couldn’t load the version details. The button still opens the latest release.'
-                    : noRelease ? 'The first release is on its way. Check back soon.' : 'Loading the latest version…'}
+                  : failed ? 'Couldn’t load the version details. Refresh the page to try again.' : 'Loading the latest version…'}
               </p>
               <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-600 dark:text-gray-400">
                 {['Free', 'No Play Store needed', 'Updates show up in the app'].map((t) => (
@@ -351,7 +332,7 @@ export default function DownloadPage() {
           <section id="whats-new" className="scroll-mt-28 rounded-3xl bg-white dark:bg-gray-900 shadow-lg border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">What&apos;s new in {latest.version}</h3>
-              <a href={latest.url} className="text-sm font-medium text-[var(--accent)] hover:underline">Release page →</a>
+              <span className="text-sm text-gray-500 dark:text-gray-400">{formatDate(latest.publishedAt)}</span>
             </div>
             <div className="mt-5"><Notes text={latest.notes} /></div>
           </section>
@@ -377,6 +358,7 @@ export default function DownloadPage() {
           </ol>
           <div className="mt-6 divide-y divide-gray-200 dark:divide-gray-800 border-t border-gray-200 dark:border-gray-800">
             {[
+              ['“There was a problem parsing the package”', 'The download was cut off or damaged on the way. That happens on a weak connection. Delete the file from Downloads and download it again, ideally on Wi-Fi.'],
               ['Android says “App not installed”', 'That happens once when moving from an older build that was signed differently. Uninstall Lizen, install the new file and log in again. Updates after that install over the top.'],
               ['Android warns about unknown apps', 'That’s normal for apps from outside the Play Store. Allow it for your browser (or Files) once and install.'],
               ['How do I update later?', 'Lizen checks for new versions by itself and shows an Update button. It brings you back here with the new file.'],
@@ -392,21 +374,6 @@ export default function DownloadPage() {
           </div>
         </section>
 
-        {/* Older versions */}
-        {releases && releases.length > 1 ? (
-          <section className="rounded-3xl bg-white dark:bg-gray-900 shadow-lg border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Earlier versions</h3>
-            <ul className="mt-3 divide-y divide-gray-200 dark:divide-gray-800">
-              {releases.slice(1).map((r) => (
-                <li key={r.version} className="py-3 flex items-center justify-between gap-4 text-sm">
-                  <span className="text-gray-800 dark:text-gray-200 font-medium">v{r.version}</span>
-                  <span className="text-gray-500 dark:text-gray-400 flex-1">{formatDate(r.publishedAt)}</span>
-                  <a href={r.apkUrl ?? r.url} className="text-[var(--accent)] font-medium hover:underline">Download</a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
       </main>
 
       <footer className="border-t border-gray-200 dark:border-gray-800 mt-12 py-8 text-center text-sm text-gray-600 dark:text-gray-400">

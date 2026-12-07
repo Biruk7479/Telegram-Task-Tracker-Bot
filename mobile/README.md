@@ -73,15 +73,21 @@ with different keys cannot update each other.
 
 ## Releasing an update
 
-Bump `version` and `android.versionCode` in `app.json`, build, then publish a GitHub release with the
-APK attached:
+Bump `version` and `android.versionCode` in `app.json` (and in `android/app/build.gradle` if the
+native project is already generated), build for phones only (`-PreactNativeArchitectures=arm64-v8a`),
+then put the APK on the website:
 
-```bash
-gh release create v1.2.0 lizen-1.2.0.apk --title "Lizen 1.2.0" --notes-file notes.md
-```
+1. Copy it to `web/public/app/Lizen-<version>.apk` and delete the previous APK there.
+2. Update `web/public/app/latest.json`: `version`, `apk`, `size`, `sha256` (`sha256sum`), `publishedAt`
+   and `notes` (short Markdown).
+3. Commit and push to `main`. Vercel deploys it.
 
-The website's Download page and the app's update check both read the latest release, so the
-update shows up for both of you straight away.
+The Download page and the app's update check both read `latest.json`, so the update shows up for both
+of you as soon as the deploy finishes.
+
+**Before releasing, test a widget on a real phone.** The release build shrinks the code with R8, and
+the widgets depend on keep rules in `app.json` (`expo-build-properties` → `extraProguardRules`). If a
+widget stays blank, `adb logcat` will show a WorkManager "Could not create" error.
 
 ## Developing
 

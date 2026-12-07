@@ -1,4 +1,4 @@
-// Checks GitHub for a newer release of the app, at most every 6 hours, and
+// Checks the website for a newer version of the app, at most every 6 hours, and
 // says where to get it. The Board shows a banner and the Widgets screen a
 // button; both open the website's Download page, which installs the update.
 import AsyncStorage from '@react-native-async-storage/async-storage';

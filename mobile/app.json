@@ -3,7 +3,7 @@
     "name": "Lizen",
     "slug": "lizen-tracker",
     "scheme": "lizen",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -19,7 +19,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 10200
+      "versionCode": 10201
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -138,7 +138,7 @@
         "expo-build-properties",
         {
           "android": {
-            "extraProguardRules": "# WorkManager (used by the home-screen widgets) finds its Room database\n# implementation by class name, so those names must survive R8.\n-keep class androidx.work.impl.WorkDatabase { *; }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keepnames class * extends androidx.room.RoomDatabase\n-keep class * extends androidx.room.RoomDatabase { <init>(); }"
+            "extraProguardRules": "# Home-screen widgets draw and handle taps in a WorkManager job that runs\n# the app's JS. WorkManager builds its database, workers and input mergers\n# by reflection, so R8 must keep them whole, along with the widget library.\n-keep class androidx.work.** { *; }\n-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep class * extends androidx.work.InputMerger { public <init>(); }\n-keepnames class * extends androidx.room.RoomDatabase\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class com.reactnativeandroidwidget.** { *; }"
           }
         }
       ],
