@@ -2,7 +2,7 @@
 // same functions work in the app and in the widget's headless task.
 import { cacheBoard, normalizeServerUrl, type Session } from './storage';
 import type {
-  Action, Board, Goal, Occurrence, RangeReport, StructureArea, Task, User, WeekReport,
+  Action, Board, Dare, Goal, Occurrence, OwedDare, RangeReport, StructureArea, Task, User, WeekReport,
 } from './types';
 
 export class ApiError extends Error {
@@ -74,14 +74,28 @@ export const updateTask = (session: Session, id: string, task: Partial<TaskInput
 export const deleteTask = (session: Session, id: string) =>
   request<{ success: boolean }>(session, `/api/tasks/${id}`, { method: 'DELETE' });
 
+// ---------- dares ----------
+// What the week's lower score has to do; either of you can edit the list.
+export const fetchDares = (session: Session) => request<{ dares: Dare[]; owed: OwedDare[] }>(session, '/api/dares');
+
+export const addDare = (session: Session, text: string) =>
+  request<Dare>(session, '/api/dares', { method: 'POST', body: { text } });
+
+export const updateDare = (session: Session, id: string, text: string) =>
+  request<Dare>(session, `/api/dares/${id}`, { method: 'PUT', body: { text } });
+
+export const deleteDare = (session: Session, id: string) =>
+  request<{ success: boolean }>(session, `/api/dares/${id}`, { method: 'DELETE' });
+
+export const completeOwedDare = (session: Session, owed: OwedDare) =>
+  request<{ owed: OwedDare[] }>(session, '/api/dares/owed/done', { method: 'POST', body: { userId: owed.userId, index: owed.index, dare: owed.dare } });
+
 export const fetchStructure = (session: Session) => request<StructureArea[]>(session, '/api/structure');
 
 export const contribute = (session: Session, goalId: string, amount: number, note = '') =>
   request<Goal>(session, `/api/goals/${goalId}/contribute`, { method: 'POST', body: { amount, note } });
 
 // ---------- app updates ----------
-// New versions are published as GitHub releases with the APK attached; the
-// website's Download page and this check both read the latest one.
 // The app is downloaded from the website, which keeps a small version file
 // (/app/latest.json) next to the APK. The update check reads that file.
 export const SITE = 'https://aj-and-lis-task-tracker.vercel.app';

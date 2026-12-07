@@ -1,8 +1,9 @@
-// This week's scores with every penalty listed, last week's result, the rules,
-// and the account.
+// This week's scores with every penalty listed, last week's result, the
+// dares, how points work, and the account.
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { DaresCard } from '../../components/dares';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Bar, Button, Card, Chip, T } from '../../components/ui';
 import { fetchWeek } from '../../lib/api';
@@ -69,7 +70,7 @@ export default function WeekScreen() {
                   <T size={size.sm} muted>{x.date.slice(5)} </T>{x.taskName}
                   <T size={size.xs} muted>{x.status === 'ignored' ? '  ignored' : x.progress ? `  ${x.progress}/${x.target}` : '  said no'}</T>
                 </T>
-                <T size={size.sm} bold color={p.danger}>−{x.penalty}</T>
+                <T size={size.sm} bold color={p.danger}>−{x.cost ?? x.penalty}</T>
               </View>
             ))}
           </Card>
@@ -88,15 +89,22 @@ export default function WeekScreen() {
           </Card>
         ) : null}
 
+        {session ? <DaresCard session={session} /> : null}
+
         {rules ? (
-          <Card style={{ gap: 4 }}>
-            <T bold>Rules</T>
+          <Card style={{ gap: 6 }}>
+            <T bold>How points work</T>
             <T size={size.sm}>You both start the week on {rules.startXp} points. The lower score on Monday 0{rules.closeHour}:00 gets a dare.</T>
-            <T size={size.sm}>❌ Said No, or a counter short of its target: −{rules.penalty?.missed ?? 10}.</T>
-            <T size={size.sm}>👻 Still unticked when the day closes at 0{rules.closeHour}:00: −{rules.penalty?.ignored ?? 15}.</T>
-            <T size={size.sm}>🙏 {rules.excusesPerWeek} excuses a week for real reasons; they cost nothing.</T>
-            <T size={size.sm}>A day stays open until 0{rules.closeHour}:00 the next morning.</T>
-            <T size={size.sm}>Higher score on Monday levels up; the other owes a penalty task.</T>
+            <T size={size.sm}>📅 Each day is worth {rules.penalty?.ignored ?? 15} points, shared out over your tasks that day: with 5 tasks each is worth 3, with 7 about 2.1.</T>
+            <T size={size.sm}>👻 Still unticked when the day closes at 0{rules.closeHour}:00: you lose that task&apos;s whole share.</T>
+            <T size={size.sm}>❌ Said No, or a counter short of its target: you lose ⅔ of it.</T>
+            <T size={size.sm}>✅ Done or 🙏 excused ({rules.excusesPerWeek} a week): nothing lost.</T>
+            <View style={[styles.example, { backgroundColor: p.glass, borderColor: p.border }]}>
+              <T size={size.xs} bold muted>EXAMPLE</T>
+              <T size={size.sm}>Zen has 7 tasks and ignores 2: 100 − 2.1 − 2.1 = 95.7</T>
+              <T size={size.sm}>Lily has 5, says No to one and ignores one: 100 − 2 − 3 = 95</T>
+              <T size={size.xs} muted>Both skipped 2, but 2 of 5 is more of a day than 2 of 7. Ignoring a whole day costs anyone 15.</T>
+            </View>
           </Card>
         ) : null}
 
@@ -147,7 +155,14 @@ export default function WeekScreen() {
         <Card style={{ gap: 8 }}>
           <T size={size.sm} muted>Logged in as <T size={size.sm} bold>{session?.user.name}</T></T>
           <T size={size.xs} muted lines={1}>{session?.serverUrl}</T>
-          <Button label="Log out" kind="ghost" onPress={logout} />
+          <Button
+            label="Log out"
+            kind="ghost"
+            onPress={() => Alert.alert('Log out?', 'Your widgets will stop updating until you log in again.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Log out', style: 'destructive', onPress: logout },
+            ])}
+          />
         </Card>
       </ScrollView>
     </SafeAreaView>
@@ -155,6 +170,7 @@ export default function WeekScreen() {
 }
 
 const styles = StyleSheet.create({
+  example: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 2, marginTop: 4 },
   page: { padding: 12, gap: 10, paddingBottom: 32 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

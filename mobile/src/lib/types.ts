@@ -28,8 +28,10 @@ export interface Occurrence {
   resolvedAt?: string;
 }
 
-// The weekly score: both start on `start` (100) points and lose a penalty for
-// every task not done; `atStake` is what today's open tasks would cost.
+// The weekly score: both start on `start` (100) points. Each day is worth 15,
+// split over that person's tasks that day: a task never answered costs its
+// full share, a No (or a counter short of its target) 2/3 of it. `atStake`
+// is what today's open tasks would cost if the day closed now.
 export interface Score {
   points: number;
   start: number;
@@ -141,10 +143,26 @@ export interface StructureArea {
   items: string[];
 }
 
+// A dare the week's lower score may get, and one that is owed.
+export interface Dare {
+  _id: string;
+  text: string;
+  addedBy: string;
+  addedByName: string;
+}
+
+export interface OwedDare {
+  userId: string;
+  name: string;
+  index: number;
+  dare: string;
+}
+
 export interface WeekReport {
   weekKey: string;
   result: WeekResult | null;
-  members: { userId: string; name: string; xp: number; score?: Score; excusesLeft: number; penalties: Occurrence[] }[];
+  /** penalties: every task missed this week; cost = the points it took off. */
+  members: { userId: string; name: string; xp: number; score?: Score; excusesLeft: number; penalties: (Occurrence & { cost?: number })[] }[];
 }
 
 export interface RangeReport {

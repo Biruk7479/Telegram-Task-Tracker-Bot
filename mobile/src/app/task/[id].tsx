@@ -39,6 +39,7 @@ export default function TaskForm() {
   const [area, setArea] = useState('');
   const [item, setItem] = useState('');
   const [busy, setBusy] = useState(false);
+  const [original, setOriginal] = useState<Task | null>(null);
 
   const meId = session?.user.telegramId ?? '';
   const members = board?.members ?? [];
@@ -53,6 +54,7 @@ export default function TaskForm() {
     fetchTasks(session).then((tasks) => {
       const t = tasks.find((x: Task) => x._id === id);
       if (!t) return router.back();
+      setOriginal(t);
       setName(t.name);
       setDescription(t.description ?? '');
       setKind(t.type === 'custom' ? 'weekly' : t.type);
@@ -81,6 +83,37 @@ export default function TaskForm() {
     if (!(Number(target) >= 1)) return 'Target must be 1 or more';
     return null;
   })();
+
+  // What an edit changes, in words, for the confirmation.
+  const changesFrom = (t: Task) => {
+    const whoOf = (ids: string[]) => (ids.length > 1 ? 'Both' : ids[0] === meId ? 'Me' : 'Partner');
+    const out: string[] = [];
+    if (name.trim() !== t.name) out.push(`Name: ${t.name} → ${name.trim()}`);
+    if (kind !== 'flexible' && time !== (t.schedule?.time ?? '')) out.push(`Time: ${t.schedule?.time || '—'} → ${time}`);
+    if (kind === 'weekly' && days.join() !== (t.schedule?.days ?? []).join()) {
+      out.push(`Days: ${(t.schedule?.days ?? []).map((d) => DAYS[d]).join(', ') || '—'} → ${days.map((d) => DAYS[d]).join(', ')}`);
+    }
+    if (kind === 'one-time' && date !== String(t.schedule?.date ?? '').slice(0, 10)) out.push(`Date → ${date}`);
+    const nextWho = who === 'both' ? 'Both' : who === 'me' ? 'Me' : 'Partner';
+    if (nextWho !== whoOf(t.assignedTo)) out.push(`Who: ${whoOf(t.assignedTo)} → ${nextWho}`);
+    if (who === 'both' && mode !== (t.mode ?? 'each')) out.push(mode === 'pooled' ? 'Now done together (one result)' : 'Now each of you does it');
+    if (Number(target) !== (t.target ?? 1) || unit.trim() !== (t.unit ?? '')) out.push(`Amount: ${t.target ?? 1} ${t.unit ?? ''} → ${target} ${unit.trim()}`.trim());
+    if (area !== (t.area ?? '') || item !== (t.item ?? '')) out.push(`Area: ${[area, item].filter(Boolean).join(' · ') || 'none'}`);
+    if (description !== (t.description ?? '')) out.push('Notes changed');
+    return out;
+  };
+
+  // Editing asks first, listing what changes; new tasks save straight away.
+  const confirmSave = () => {
+    if (!session || problem) return;
+    if (isNew || !original) return save();
+    const changes = changesFrom(original);
+    if (!changes.length) return router.back();
+    Alert.alert('Save changes?', `${changes.map((c) => `• ${c}`).join('\n')}\n\nPast days keep their history; this applies from today.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Save', onPress: save },
+    ]);
+  };
 
   const save = async () => {
     if (!session || problem) return;
@@ -191,7 +224,7 @@ export default function TaskForm() {
         <TextInput value={description} onChangeText={setDescription} placeholder="Optional" placeholderTextColor={p.muted} multiline style={[input, { height: 80, paddingTop: 12 }]} />
 
         {problem ? <T size={size.sm} color={p.warn}>{problem}</T> : null}
-        <Button label={busy ? 'Saving…' : 'Save'} onPress={save} disabled={!!problem || busy} />
+        <Button label={busy ? 'Saving…' : 'Save'} onPress={confirmSave} disabled={!!problem || busy} />
         {!isNew ? <Button label="Delete task" kind="danger" onPress={remove} /> : null}
       </ScrollView>
     </KeyboardAvoidingView>
