@@ -479,7 +479,7 @@ export function ProgressWidget({ data, size, look }: P) {
     <FlexWidget style={{ flexDirection: 'column', alignItems: wide ? 'flex-start' : 'center', ...(wide ? { flex: 1, marginLeft: 14 } : { marginTop: 6 }) }}>
       <Label look={look} text={total ? `${done} of ${total} today` : 'Nothing today'} weight="700" size={15} align={wide ? 'left' : 'center'} />
       <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Label look={look} text={`Week ${me?.weeklyXp ?? 0}%`} size={12.5} color={look.sub} />
+        <Label look={look} text={`Week ${me?.weeklyXp ?? 0} pts`} size={12.5} color={look.sub} />
         {streak > 0 ? <SvgWidget svg={flameSvg(look.warn, 12)} style={{ width: 12, height: 12, marginLeft: 6 }} /> : null}
         {streak > 0 ? <Label look={look} text={` ${streak}`} size={12.5} color={look.sub} /> : null}
       </FlexWidget>
@@ -520,7 +520,7 @@ export function TogetherWidget({ data, size, look }: P) {
               <Ring look={look} fraction={m.total ? m.done / m.total : 0} color={color} size={ring} stroke={Math.max(6, Math.round(ring / 9))} center={`${m.done}/${m.total}`} centerSize={Math.max(13, ring / 4)} />
               <FlexWidget style={{ flexDirection: 'column', alignItems: horizontal ? 'flex-start' : 'center', ...(horizontal ? { marginLeft: 10 } : { marginTop: 4 }) }}>
                 <Label look={look} text={m.userId === data.meId ? 'You' : m.name} weight="800" size={15} color={color} />
-                <Label look={look} text={`Week ${m.weeklyXp}%`} size={12.5} color={look.sub} />
+                <Label look={look} text={`Week ${m.weeklyXp} pts`} size={12.5} color={look.sub} />
               </FlexWidget>
             </FlexWidget>
           );
@@ -540,7 +540,7 @@ export function DuelWidget({ data, size, look }: P) {
   const inner = size.width - PAD * 2;
   const compact = size.height < 100;
   const owed = data.board.members.flatMap((m) => m.pendingRewards.map((r) => `${m.name} owes: ${r}`));
-  const max = data.board.rules.maxScore ?? data.board.rules.startXp ?? 100;
+  const max = data.board.rules.startXp ?? 100;
   const leader = [...members].sort((a, b) => b.weeklyXp - a.weeklyXp)[0];
   const tie = members.length === 2 && members[0].weeklyXp === members[1].weeklyXp;
   const barWidth = Math.max(40, inner - 150 * look.scale);
@@ -557,9 +557,9 @@ export function DuelWidget({ data, size, look }: P) {
               <FlexWidget style={{ width: Math.round(70 * look.scale) }}>
                 <Label look={look} text={m.name} weight="800" size={15} color={color} />
               </FlexWidget>
-              <Bar fraction={m.weeklyXp / max} color={color} track={look.track} width={barWidth} height={compact ? 8 : 10} />
+              <Bar fraction={Math.max(0, m.weeklyXp) / max} color={color} track={look.track} width={barWidth} height={compact ? 8 : 10} />
               <FlexWidget style={{ flex: 1, alignItems: 'flex-end' }}>
-                <Label look={look} text={`${m.weeklyXp}%`} weight="800" size={15} />
+                <Label look={look} text={`${m.weeklyXp}`} weight="800" size={15} />
               </FlexWidget>
             </FlexWidget>
           );
@@ -587,7 +587,7 @@ export function PartnerWidget({ data, size, look }: P) {
         <FlexWidget style={{ flex: 1, flexDirection: 'column', marginLeft: 10 }}>
           <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', alignItems: 'center' }}>
             <Label look={look} text={partner.name} weight="800" size={16} color={color} flex={1} />
-            <Chip look={look} text={`Week ${partner.weeklyXp}%`} color={color} bg={look.faint} />
+            <Chip look={look} text={`Week ${partner.weeklyXp} pts`} color={color} bg={look.faint} />
           </FlexWidget>
           <Label look={look} text={lastText} size={12.5} color={look.sub} />
         </FlexWidget>
@@ -687,7 +687,7 @@ export function BoardWidget({ data, size, look, prefs }: P) {
   const col = (inner - 12) / 2;
   const showWeek = size.height >= 320;
   const showFooter = size.height >= 420;
-  const max = board.rules.maxScore ?? board.rules.startXp ?? 100;
+  const max = board.rules.startXp ?? 100;
   const fixed = 54 * look.scale + 50 + 26 + (showWeek ? 56 : 0) + (showFooter ? 52 : 0);
   const rows = Math.max(1, Math.floor((size.height - PAD * 2 - fixed) / rowHeight(look)));
   const next = board.deadlines[0];
@@ -704,9 +704,9 @@ export function BoardWidget({ data, size, look, prefs }: P) {
             <FlexWidget key={m.userId} style={{ width: col, flexDirection: 'column', marginLeft: i ? 12 : 0 }}>
               <FlexWidget style={{ flexDirection: 'row', width: 'match_parent' }}>
                 <Label look={look} text={m.userId === data.meId ? 'You' : m.name} weight="800" size={14} color={color} flex={1} />
-                <Label look={look} text={`${m.weeklyXp}%`} weight="800" size={14} />
+                <Label look={look} text={`${m.weeklyXp} pts`} weight="800" size={14} />
               </FlexWidget>
-              <FlexWidget style={{ marginTop: 4 }}><Bar fraction={m.weeklyXp / max} color={color} track={look.track} width={col} height={6} /></FlexWidget>
+              <FlexWidget style={{ marginTop: 4 }}><Bar fraction={Math.max(0, m.weeklyXp) / max} color={color} track={look.track} width={col} height={6} /></FlexWidget>
             </FlexWidget>
           );
         })}

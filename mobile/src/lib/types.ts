@@ -28,8 +28,14 @@ export interface Occurrence {
   resolvedAt?: string;
 }
 
-// The weekly score: % of the week's tasks so far that were finished.
+// The weekly score: both start on `start` (100) points and lose a penalty for
+// every task not done; `atStake` is what today's open tasks would cost.
 export interface Score {
+  points: number;
+  start: number;
+  lost: number;
+  atStake: number;
+  /** Share of the tasks due so far that were done. */
   percent: number;
   due: number;
   done: number;
@@ -46,7 +52,7 @@ export interface Member {
   total: number;
   items: Occurrence[];
   level: number;
-  /** The weekly score in % (named for older servers, where it was XP). */
+  /** This week's points: 100 minus penalties (can go below 0). */
   weeklyXp: number;
   score?: Score;
   excusesLeft: number;

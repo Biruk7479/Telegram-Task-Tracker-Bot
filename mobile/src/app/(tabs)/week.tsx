@@ -57,10 +57,11 @@ export default function WeekScreen() {
           <Card key={m.userId} style={{ gap: 8 }}>
             <View style={styles.row}>
               <T bold color={memberColor(p, i)} style={{ flex: 1 }}>{m.name}</T>
-              <T bold>{m.xp}%</T>
-              <T size={size.sm} muted>  {m.score ? `${m.score.done}/${m.score.due} done` : ''}</T>
+              <T bold>{m.xp} pts</T>
+              <T size={size.sm} muted>  {m.score ? `−${m.score.lost} · ${m.score.done}/${m.score.due} done` : ''}</T>
             </View>
-            <View style={styles.row}><Bar fraction={m.xp / (rules?.maxScore ?? rules?.startXp ?? 100)} color={memberColor(p, i)} /></View>
+            <View style={styles.row}><Bar fraction={Math.max(0, m.xp) / (rules?.startXp ?? 100)} color={memberColor(p, i)} /></View>
+            {m.score?.atStake ? <T size={size.sm} muted>⏳ {m.score.atStake} more at stake if today&apos;s tasks stay unticked</T> : null}
             <T size={size.sm} muted>🙏 {m.excusesLeft} excuse{m.excusesLeft === 1 ? '' : 's'} left</T>
             {m.penalties.length === 0 ? <T size={size.sm} muted>Nothing missed yet 🎉</T> : m.penalties.slice(-8).map((x) => (
               <View key={x._id} style={styles.row}>
@@ -68,7 +69,7 @@ export default function WeekScreen() {
                   <T size={size.sm} muted>{x.date.slice(5)} </T>{x.taskName}
                   <T size={size.xs} muted>{x.status === 'ignored' ? '  ignored' : x.progress ? `  ${x.progress}/${x.target}` : '  said no'}</T>
                 </T>
-                <T size={size.sm} bold color={p.danger}>✗</T>
+                <T size={size.sm} bold color={p.danger}>−{x.penalty}</T>
               </View>
             ))}
           </Card>
@@ -83,16 +84,17 @@ export default function WeekScreen() {
                 <T size={size.sm}>🚨 {nameOf(last.loser)} owes: {last.reward}</T>
               </>
             )}
-            <T size={size.sm} muted>{last.scores.map((s) => `${s.name} ${s.xp}%`).join(' · ')}</T>
+            <T size={size.sm} muted>{last.scores.map((s) => `${s.name} ${s.xp} pts`).join(' · ')}</T>
           </Card>
         ) : null}
 
         {rules ? (
           <Card style={{ gap: 4 }}>
             <T bold>Rules</T>
-            <T size={size.sm}>Your score is the % of this week&apos;s tasks so far that you finished — every tick raises it.</T>
-            <T size={size.sm}>🙏 {rules.excusesPerWeek} excuses a week for real reasons.</T>
-            <T size={size.sm}>Counters (like 2 applications) give partial credit; excused tasks don&apos;t count.</T>
+            <T size={size.sm}>You both start the week on {rules.startXp} points. The lower score on Monday 0{rules.closeHour}:00 gets a dare.</T>
+            <T size={size.sm}>❌ Said No, or a counter short of its target: −{rules.penalty?.missed ?? 10}.</T>
+            <T size={size.sm}>👻 Still unticked when the day closes at 0{rules.closeHour}:00: −{rules.penalty?.ignored ?? 15}.</T>
+            <T size={size.sm}>🙏 {rules.excusesPerWeek} excuses a week for real reasons; they cost nothing.</T>
             <T size={size.sm}>A day stays open until 0{rules.closeHour}:00 the next morning.</T>
             <T size={size.sm}>Higher score on Monday levels up; the other owes a penalty task.</T>
           </Card>
