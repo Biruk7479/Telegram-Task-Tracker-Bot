@@ -18,6 +18,8 @@ export interface WidgetPrefs {
   /** 0 = fully see-through, 100 = opaque. */
   opacity: number;
   accent: AccentName;
+  /** Card color for the Solid background, as #RRGGBB; null = white or black by theme. */
+  solidColor: string | null;
   textSize: TextSize;
   showCompleted: boolean;
 }
@@ -27,6 +29,7 @@ export const DEFAULT_PREFS: WidgetPrefs = {
   background: 'glass',
   opacity: 70,
   accent: 'member',
+  solidColor: null,
   textSize: 'medium',
   showCompleted: true,
 };
@@ -41,6 +44,22 @@ export const ACCENTS: Record<Exclude<AccentName, 'member'>, { label: string; lig
   teal: { label: 'Teal', light: '#139A9A', dark: '#3CCFCF' },
   red: { label: 'Red', light: '#D9483B', dark: '#F07065' },
 };
+
+// Ready-made Solid colors: deep ones get light text, pale ones dark text.
+export const SOLID_PRESETS: { label: string; color: `#${string}` }[] = [
+  { label: 'Midnight', color: '#1B2233' },
+  { label: 'Navy', color: '#1F3A64' },
+  { label: 'Forest', color: '#1F4D3A' },
+  { label: 'Plum', color: '#4A2648' },
+  { label: 'Wine', color: '#6E2435' },
+  { label: 'Cocoa', color: '#4A3428' },
+  { label: 'Sky', color: '#DCEAFB' },
+  { label: 'Mint', color: '#DDF3E7' },
+  { label: 'Lavender', color: '#E9E3FA' },
+  { label: 'Blush', color: '#FADDE3' },
+  { label: 'Peach', color: '#FDE4D2' },
+  { label: 'Butter', color: '#FFF3C7' },
+];
 
 export const TEXT_SCALE: Record<TextSize, number> = { small: 0.88, medium: 1, large: 1.14 };
 

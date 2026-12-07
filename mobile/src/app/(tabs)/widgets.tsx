@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { requestPinWidget, WidgetPreview } from 'react-native-android-widget';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ColorPicker } from '../../components/ColorPicker';
 import { Button, Card, Chip, T } from '../../components/ui';
 import { clearWidgetLog, loadWidgetLog } from '../../lib/outbox';
 import { useStore } from '../../lib/store';
@@ -17,7 +18,7 @@ import { loadMonth } from '../../widgets/data';
 import type { RangeReport } from '../../lib/types';
 import { makeLook } from '../../widgets/look';
 import {
-  ACCENTS, DEFAULT_PREFS, loadWidgetPrefs, saveWidgetPrefs,
+  ACCENTS, DEFAULT_PREFS, loadWidgetPrefs, saveWidgetPrefs, SOLID_PRESETS,
   type AccentName, type TextSize, type WidgetBackground, type WidgetPrefs, type WidgetTheme,
 } from '../../widgets/prefs';
 import { refreshWidgets } from '../../widgets/refresh';
@@ -64,6 +65,62 @@ function OpacityBar({ value, onChange, color }: { value: number; onChange: (v: n
   );
 }
 
+const isPreset = (c: string | null) => !!c && SOLID_PRESETS.some((s) => s.color.toLowerCase() === c.toLowerCase());
+
+// Card colors for the Solid background: automatic (white or black with the
+// theme), ready-made colors, or any color from the picker.
+function SolidColors({ value, custom, onCustom, onChange, onDragging }: {
+  value: string | null;
+  custom: boolean;
+  onCustom: () => void;
+  onChange: (color: string | null) => void;
+  onDragging: (dragging: boolean) => void;
+}) {
+  const p = usePalette();
+  const own = !!value && !isPreset(value);
+  // A thin outline so deep colors still show on a dark page and pale ones on a light page.
+  const edge = `${p.text}33`;
+  const ring = (active: boolean) => [styles.swatch, { borderColor: active ? p.text : 'transparent' }];
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={styles.between}>
+        <T size={size.sm} muted bold>Card color</T>
+        <T size={size.xs} muted>{value ? value.toUpperCase() : 'Auto · follows the theme'}</T>
+      </View>
+      <View style={styles.wrap}>
+        <Pressable accessibilityLabel="Automatic" onPress={() => onChange(null)} style={ring(!value)}>
+          <View style={[styles.swatchInner, styles.autoSwatch, { borderColor: edge }]}>
+            <View style={{ flex: 1, backgroundColor: '#FFFFFF' }} />
+            <View style={{ flex: 1, backgroundColor: '#141416' }} />
+          </View>
+        </Pressable>
+        {SOLID_PRESETS.map((c) => (
+          <Pressable key={c.color} accessibilityLabel={c.label} onPress={() => onChange(c.color)} style={ring(value?.toLowerCase() === c.color.toLowerCase())}>
+            <View style={[styles.swatchInner, { backgroundColor: c.color, borderWidth: 1, borderColor: edge }]} />
+          </Pressable>
+        ))}
+        <Pressable accessibilityLabel="Pick any color" onPress={onCustom} style={ring(own || custom)}>
+          <LinearGradient
+            colors={['#FF5E5E', '#FFD15E', '#5EE08A', '#5EC8FF', '#A57BFF', '#FF6FCF']}
+            start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+            style={[styles.swatchInner, { overflow: 'hidden' }]}
+          >
+            {own ? <View style={[styles.ownDot, { backgroundColor: value!, borderColor: '#fff' }]} /> : <T size={16} bold color="#fff">+</T>}
+          </LinearGradient>
+        </Pressable>
+      </View>
+      {custom ? (
+        <ColorPicker
+          value={value ?? '#3B6FE0'}
+          onChange={(hex) => onChange(hex)}
+          onDragging={onDragging}
+        />
+      ) : null}
+      <T size={size.xs} muted>Text and checkmarks turn light or dark to stay readable on the color.</T>
+    </View>
+  );
+}
+
 export default function WidgetsScreen() {
   const p = usePalette();
   const { width } = useWindowDimensions();
@@ -75,6 +132,8 @@ export default function WidgetsScreen() {
   const [log, setLog] = useState<string[]>([]);
   const [pinNote, setPinNote] = useState('');
   const [month, setMonth] = useState<RangeReport | null>(null);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const update = useUpdateCheck();
 
   useEffect(() => {
@@ -121,7 +180,7 @@ export default function WidgetsScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: 'transparent' }}>
-      <ScrollView contentContainerStyle={styles.page}>
+      <ScrollView contentContainerStyle={styles.page} scrollEnabled={!dragging}>
         <View>
           <T size={size.xl} bold>Widgets</T>
           <T size={size.sm} muted>Tick tasks right from your home screen</T>
@@ -188,6 +247,15 @@ export default function WidgetsScreen() {
               <Chip key={b} label={b === 'glass' ? 'Glass' : b === 'solid' ? 'Solid' : 'Colorful'} active={prefs.background === b} onPress={() => change({ background: b })} />
             ))}
           </Row>
+          {prefs.background === 'solid' ? (
+            <SolidColors
+              value={prefs.solidColor}
+              custom={customOpen}
+              onCustom={() => setCustomOpen((o) => !o)}
+              onChange={(solidColor) => change({ solidColor })}
+              onDragging={setDragging}
+            />
+          ) : null}
           <Row label="Transparency">
             <OpacityBar value={prefs.opacity} onChange={(opacity) => change({ opacity })} color={p.text} />
           </Row>
@@ -275,4 +343,6 @@ const styles = StyleSheet.create({
   swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 2, padding: 3 },
   swatchInner: { flex: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   updateCard: { gap: 4, borderWidth: 1.5 },
+  autoSwatch: { flexDirection: 'row', alignItems: 'stretch', overflow: 'hidden', borderWidth: 1 },
+  ownDot: { width: 18, height: 18, borderRadius: 9, borderWidth: 2 },
 });

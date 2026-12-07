@@ -59,8 +59,33 @@ const shade = (hex: string, amount: number): Hex => {
   return `#${mix(r)}${mix(g)}${mix(b)}`;
 };
 
+// Relative luminance (0 black – 1 white) and WCAG contrast ratio.
+const luminance = (hex: string) => {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+// Blend two colors: k = 0 gives a, 1 gives b.
+const mix = (a: string, b: string, k: number): Hex => {
+  const x = hexToRgb(a);
+  const y = hexToRgb(b);
+  return `#${x.map((c, i) => Math.round(c + (y[i] - c) * k).toString(16).padStart(2, '0')).join('')}`;
+};
+
+export const isHex = (s: unknown): s is Hex => typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s);
+
 // memberIndex 0 = Zen (blue), 1 = Lily (green): the "member" accent follows it.
-export function makeLook(prefs: WidgetPrefs, isDark: boolean, memberIndex: number): Look {
+export function makeLook(prefs: WidgetPrefs, themeDark: boolean, memberIndex: number): Look {
+  // A chosen Solid color decides light or dark text by itself, whatever the theme.
+  const custom = prefs.background === 'solid' && isHex(prefs.solidColor) ? prefs.solidColor : null;
+  const isDark = custom ? luminance(custom) < 0.18 : themeDark;
   const p = isDark ? darkPalette : lightPalette;
   const own = memberIndex === 0 ? p.zen : p.lily;
   const other = memberIndex === 0 ? p.lily : p.zen;
@@ -92,6 +117,34 @@ export function makeLook(prefs: WidgetPrefs, isDark: boolean, memberIndex: numbe
       state: p.state,
       scale,
       shadow: alpha < 0.45,
+      palette: p,
+    };
+  }
+
+  if (custom) {
+    const text: Hex = isDark ? '#FFFFFF' : '#17171A';
+    // An accent that would vanish into the card falls back to the text color.
+    const readable = contrast(accent, custom) >= 2.2;
+    const mark: Hex = readable ? accent : text;
+    return {
+      dark: isDark,
+      bgFrom: rgba(custom, alpha),
+      bgTo: rgba(custom, alpha),
+      border: isDark ? rgba('#FFFFFF', 0.12) : rgba('#000000', 0.06),
+      text,
+      sub: mix(text, custom, 0.32),
+      faint: rgba(text, isDark ? 0.16 : 0.1),
+      track: rgba(text, isDark ? 0.2 : 0.12),
+      accent: mark,
+      accentSoft: rgba(mark, isDark ? 0.24 : 0.14),
+      onAccent: readable ? '#FFFFFF' : custom,
+      partner: contrast(partner, custom) >= 2.2 ? partner : mix(text, custom, 0.2),
+      danger: p.danger,
+      warn: p.warn,
+      good: p.good,
+      state: p.state,
+      scale,
+      shadow: alpha < 0.3,
       palette: p,
     };
   }
