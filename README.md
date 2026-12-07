@@ -121,14 +121,26 @@ checklist). Every morning (07:30) and evening (21:30) each of you gets a **live 
 button, tap to tick, tap again to untick, and the message redraws in place. `/today` sends yours on demand,
 `/app` links to the phone app's download page. Change the times with `DIGEST_MORNING` / `DIGEST_EVENING`.
 
-## Keeping the server awake (cPanel / Passenger)
+## Keeping the server awake (cPanel / LiteSpeed)
 
-Passenger stops a Node app after a few idle minutes, which also stops the bot and its scheduler (no
-reminders, days never close). A cPanel cron job that pings the API every 5 minutes keeps it running:
+The host runs the app with LiteSpeed's `lsnode`, which stops it after 300 seconds without a request. That
+also stops the bot and its scheduler (no reminders, days never close). A cPanel cron job that pings the API
+every 2 minutes keeps it running (every 5 minutes is too close to the 300-second limit):
 
 ```
-*/5 * * * * curl -fsS -m 30 https://aauaiandrobotics.com/repositories/private/backendAdvanced-telegram-task-tracker/api/health > /dev/null 2>&1
+*/2 * * * * curl -fsS -m 30 https://aauaiandrobotics.com/repositories/private/backendAdvanced-telegram-task-tracker/api/health > /dev/null 2>&1
 ```
+
+### Deploying an update
+
+```bash
+cd ~/repositories/private/backendAdvanced-telegram-task-tracker && git pull --ff-only origin main
+pkill -f 'lsnode:.*backendAdvanced-telegram-task-tracker'   # the next request starts it with the new code
+curl -s https://aauaiandrobotics.com/repositories/private/backendAdvanced-telegram-task-tracker/api/health
+```
+
+`touch tmp/restart.txt` is not enough here: with the keep-alive running, the old process never goes idle,
+so it keeps serving the old code.
 
 ## Upgrading existing data
 
