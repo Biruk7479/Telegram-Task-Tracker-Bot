@@ -231,25 +231,27 @@ async function closeDueDays(now = new Date()) {
 
 // ==================== SCORING ====================
 
-// A week's score for one person: { percent, due, done, missed, ignored, excused, pending }.
-// See scoreFrom for the rule. Bonus/penalty adjustments (XpAdjustment) move
-// the percentage directly and are kept for the odd manual correction.
+// A week's score for one person: { points, start, lost, atStake, percent, due,
+// done, missed, ignored, excused, pending }. See scoreFrom for the rule.
+// Manual adjustments (XpAdjustment) are subtracted from the points too.
 async function weekScore(userId, weekKey, now = new Date()) {
   const rows = await Occurrence.find({ userId: String(userId), weekKey })
-    .select('date status progress target').lean();
+    .select('date status progress target penalty').lean();
   const score = scoreFrom(rows, todayKey(now));
   const [adj] = await XpAdjustment.aggregate([
     { $match: { userId: String(userId), weekKey } },
     { $group: { _id: null, total: { $sum: '$amount' } } },
   ]);
-  if (adj?.total) score.percent = Math.max(0, Math.min(config.rules.maxScore, score.percent - adj.total));
+  if (adj?.total) {
+    score.points -= adj.total;
+    score.lost += adj.total;
+  }
   return score;
 }
 
-// Kept under its old name: every reader (bot, website, older app builds) shows
-// this number against rules.startXp (100), which is now the score's maximum.
+// The week's points (100 minus penalties), under the name every reader uses.
 async function weeklyXp(userId, weekKey, now = new Date()) {
-  return (await weekScore(userId, weekKey, now)).percent;
+  return (await weekScore(userId, weekKey, now)).points;
 }
 
 async function excusesLeft(userId, weekKey) {
@@ -352,7 +354,7 @@ async function settleWeek(weekKey) {
   return {
     weekKey,
     isTie,
-    bothPerfect: a.xp === config.rules.maxScore && b.xp === config.rules.maxScore,
+    bothPerfect: a.xp === config.rules.startXp && b.xp === config.rules.startXp,
     winner: winner?.name,
     loser: loser?.name,
     winnerXp: Math.max(a.xp, b.xp),

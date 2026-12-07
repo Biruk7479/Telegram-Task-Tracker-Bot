@@ -55,28 +55,35 @@ const streakFrom = (occurrences) => {
   return streak;
 };
 
-// The weekly score: the share of the week's tasks so far that were finished,
-// 0-100. Every task due up to today counts (today's open ones too, so the
-// score climbs as you tick them off); excused and void ones don't count at
-// all. A counter task gets partial credit for its progress. Tasks finished
-// early for a later day count as soon as they are done.
+// The weekly score. Both start the week on rules.startXp (100) and lose
+// points for what they don't do: a "No" costs rules.penalty.missed (as does
+// a counter left short of its target when the day closes), a task never
+// answered by the time its day closes costs rules.penalty.ignored. Done,
+// excused and void tasks cost nothing. There is no floor, so there is always
+// a lower score at the end of the week. Also reported: atStake (what today's
+// open tasks would cost if left as they are when the day closes) and
+// percent, the share of tasks due so far that were finished.
 // occurrences: one person's rows for one week, any order.
 const scoreFrom = (occurrences, today) => {
   let due = 0;
   let credit = 0;
+  let lost = 0;
+  let atStake = 0;
   const counts = { done: 0, missed: 0, ignored: 0, excused: 0, pending: 0 };
   for (const o of occurrences) {
     if (o.status === 'void') continue;
     if (o.status === 'excused') { counts.excused++; continue; }
+    if (o.status === 'missed' || o.status === 'ignored') lost += o.penalty || penaltyFor(o.status);
     if (o.date > today && o.status !== 'done') continue;
     due++;
     if (counts[o.status] !== undefined) counts[o.status]++;
     const target = o.target || 1;
     if (o.status === 'done') credit += 1;
     else if (target > 1 && o.progress > 0) credit += Math.min(o.progress / target, 0.99);
+    if (o.status === 'pending') atStake += penaltyFor(closedStatus(o));
   }
   const percent = due ? Math.round((100 * credit) / due) : 0;
-  return { percent, due, ...counts };
+  return { points: config.rules.startXp - lost, start: config.rules.startXp, lost, atStake, percent, due, ...counts };
 };
 
 // Applies an action to an occurrence's state and returns the new state.

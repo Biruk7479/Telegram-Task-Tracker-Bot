@@ -143,7 +143,7 @@ function PhoneMock() {
                   <Ring fraction={0.4} color="#ffffff" />
                   <span className="absolute inset-0 flex items-center justify-center text-sm font-bold">2/5</span>
                 </div>
-                <p className="mt-1.5 text-[11px] text-white/80">Week 68%</p>
+                <p className="mt-1.5 text-[11px] text-white/80">Week 85 pts</p>
               </div>
               {/* Next up widget */}
               <div className={`${glass} flex flex-col justify-between p-3 text-white`}>

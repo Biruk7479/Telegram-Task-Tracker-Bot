@@ -101,17 +101,19 @@ and releasing the APK; the website's `/download` page serves the APK from `web/p
 Every scheduled task becomes one **occurrence** per person per day (`pending → done | missed | ignored | excused`).
 The bot, website, app and widgets all read and write these.
 
-**Weekly score = the % of this week's tasks so far that you finished** (0–100). Today's tasks count
-from the start of the day, so the score climbs as you tick them off. Counter tasks (`target`, e.g. 2 job
-applications) give partial credit as you go; excused tasks (2 per week) are left out entirely.
-The higher score when the week settles levels up; the other owes a penalty task.
+**Both start every week on 100 points and lose points for tasks not done.** Saying No costs 10
+(`rules.penalty.missed`), as does a counter task (`target`, e.g. 2 job applications) short of its target
+when the day closes; a task still unanswered when the day closes costs 15 (`rules.penalty.ignored`).
+Done and excused tasks (2 per week) cost nothing. There is no floor, so there is always a lower score.
+The higher score when the week settles levels up; the lower one gets a dare (a random penalty task from
+`bot/data/rewards.json`). The API also reports `atStake`: what today's open tasks would cost if the day
+closed now.
 
 - A day stays open until **06:00 the next morning**, then closes. Closing catches up after downtime;
   days the server was down for entirely are `void` and don't count.
 - Each week (Monday–Sunday) settles once, on Monday at 06:00, after Sunday closes.
 - Pooled tasks (`mode: "pooled"`) have one result shared by both.
 - One-time tasks are archived automatically once their day has closed.
-- Missed tasks still record a `penalty` for the history, but it no longer drains the score.
 - Rules live in `bot/config.js` under `rules`.
 
 ## Telegram bot
@@ -162,7 +164,7 @@ Reads are public; writes need `Authorization: Bearer <token>` from `POST /api/au
 | GET | `/api/board` | Everything for the one-screen board and widgets |
 | GET | `/api/day?date=` | Both members' occurrences for a day |
 | GET | `/api/range?from=&to=` | Per-day summary for both members (calendars, widgets; max 62 days) |
-| GET | `/api/week?week=` | Scores (`score.percent`, done/due), missed tasks and excuses left |
+| GET | `/api/week?week=` | Scores (`score.points`, `lost`, `atStake`, done/due), missed tasks and excuses left |
 | POST | `/api/occurrences/mark` | `{ taskId, date?, action: done\|missed\|excused\|undo\|progress, amount? }` |
 | GET/POST | `/api/goals`, `/api/goals/:id/contribute` | Shared goals such as combined savings |
 | GET | `/api/structure` | Areas by owner (Li / Zen / shared) |

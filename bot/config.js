@@ -33,10 +33,9 @@ module.exports = {
     port: process.env.PORT || process.env.API_PORT || 3001,
     secret: process.env.API_SECRET,
   },
-  // The weekly score is the % of the week's tasks so far that you finished
-  // (0-maxScore). startXp is the same 100, kept for older app builds that draw
-  // their bars against it. Penalties are still recorded on each missed task,
-  // for the history, but they no longer drain the score.
+  // Both start each week on startXp points and lose a penalty for every task
+  // not done (see scoreFrom in services/schedule.js); the lower score when the
+  // week settles gets a dare. maxScore is the same 100, for bars.
   rules: {
     maxScore: 100,
     startXp: 100,

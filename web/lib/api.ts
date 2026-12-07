@@ -112,7 +112,14 @@ export interface CalendarDay {
   tasksFailed: number;
 }
 
+// Both start the week on `start` (100) points and lose a penalty for every
+// task not done; `atStake` is what today's open tasks would cost.
 export interface WeekScore {
+  points: number;
+  start: number;
+  lost: number;
+  atStake: number;
+  /** Share of the tasks due so far that were done. */
   percent: number;
   due: number;
   done: number;

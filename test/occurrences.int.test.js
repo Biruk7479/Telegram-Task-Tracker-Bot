@@ -48,7 +48,7 @@ test('occurrences', { skip }, async (t) => {
     const now = at(MON, '21:05');
     await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'missed', now });
     await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'missed', now });
-    assert.equal(await occ.weeklyXp(ZEN, MON), 0);
+    assert.equal(await occ.weeklyXp(ZEN, MON), 90, 'a No costs 10, once');
     assert.equal(await Occurrence.countDocuments({ taskId: task._id, userId: ZEN }), 1);
 
     await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'done', now });
@@ -67,9 +67,9 @@ test('occurrences', { skip }, async (t) => {
     assert.equal(closed.length, 3); // Zen jobs, Lily bible, Lily jobs
     assert.equal((await get(jobs._id, ZEN, MON)).status, 'missed');
     assert.equal((await get(bible._id, LILY, MON)).status, 'ignored');
-    assert.equal(await occ.weeklyXp(ZEN, MON), 75); // 1 done + half of 2 apps, of 2
-    assert.equal(await occ.weeklyXp(LILY, MON), 0);
-    assert.equal((await get(bible._id, LILY, MON)).penalty, 15, 'penalty still recorded for history');
+    assert.equal(await occ.weeklyXp(ZEN, MON), 90); // counter short of target: −10
+    assert.equal(await occ.weeklyXp(LILY, MON), 70); // both never answered: −15 each
+    assert.equal((await get(bible._id, LILY, MON)).penalty, 15);
   });
 
   await t.test('a closed day cannot be changed; yesterday stays open until 06:00', async () => {
@@ -153,8 +153,8 @@ test('occurrences', { skip }, async (t) => {
     await occ.closeDueDays(monday);
     const [result] = await occ.settleWeeks(monday);
     assert.equal(result.winner, 'Zen');
-    assert.equal(result.winnerXp, 100); // 7 of 7 done
-    assert.equal(result.loserXp, 0); // 0 of 7
+    assert.equal(result.winnerXp, 100); // 7 of 7 done, nothing lost
+    assert.equal(result.loserXp, 100 - 7 * 15); // 7 never answered: -5, below zero
     assert.deepEqual(await occ.settleWeeks(monday), [], 'never twice');
     assert.equal((await User.findOne({ telegramId: ZEN })).level, 2);
     assert.equal((await User.findOne({ telegramId: LILY })).pendingRewards.length, 1);

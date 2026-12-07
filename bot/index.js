@@ -109,7 +109,7 @@ async function checklistMessage(userId, date, heading) {
   const title = heading || `📋 ${name} · ${date === todayKey() ? 'today' : date}`;
   const lines = [
     `<b>${esc(title)}</b>`,
-    total ? `${bar}  ${done}/${total} done · week ${score}%` : 'Nothing scheduled 🎈',
+    total ? `${bar}  ${done}/${total} done · week ${score} pts` : 'Nothing scheduled 🎈',
   ];
   if (total && done === total) lines.push('🎉 All done — nice work!');
   else if (items.length) lines.push(`<i>Only ${esc(name)} can tick these. Tap again to untick.</i>`);
@@ -159,7 +159,7 @@ async function handleChecklistTap(query, data) {
   try {
     const { occurrence: o } = await occurrences.mark({ taskId: occ.taskId, userId, date: occ.date, action, source: 'bot' });
     const score = await occurrences.weeklyXp(userId, o.weekKey);
-    const toast = o.status === 'done' ? `✅ ${o.taskName} · week ${score}%`
+    const toast = o.status === 'done' ? `✅ ${o.taskName} · week ${score} pts`
       : o.target > 1 && o.status === 'pending' && o.progress > 0 ? `${o.taskName} ${o.progress}/${o.target}`
         : `↩️ Unticked ${o.taskName}`;
     bot.answerCallbackQuery(query.id, { text: shorten(toast, 190) }).catch(() => {});
@@ -239,12 +239,13 @@ Use /bulkadd to add multiple tasks at once using a simple format.
 When it's time to complete a task, I'll ask both of you if you completed it. Reply with Yes or No.
 
 *How the score works*
-• *Weekly score*: the % of this week's tasks you've finished so far. Every tick raises it.
-• *Counters* (e.g. 2 applications) give partial credit as you go.
-• *Excuse*: the task doesn't count at all, ${config.rules.excusesPerWeek} per week
+• *Weekly score*: you both start the week on ${config.rules.startXp} points.
+• *Said No*: −${config.rules.penalty.missed}. A counter short of its target when the day closes: −${config.rules.penalty.missed}.
+• *Never answered* by the time the day closes: −${config.rules.penalty.ignored}.
+• *Excuse*: costs nothing, ${config.rules.excusesPerWeek} per week
 • *Deadline*: a day stays open until 0${config.rules.closeHour}:00 the next morning
 • *Winner*: the higher score when the week settles (Monday 0${config.rules.closeHour}:00) levels up!
-• *Runner-up*: completes a *Penalty Task*.
+• *Lower score*: gets a dare (*Penalty Task*).
 
 *Checklists*
 Every morning (${config.rules.digest.morning}) and evening (${config.rules.digest.evening}) I post each of your days as a checklist — tap a task to tick it, tap again to untick.
@@ -297,19 +298,19 @@ const weekReportMessage = (result) => {
     message += '💪 You both leveled up! Keep up the great work!\n';
   } else if (result.isTie) {
     message += '🤝 *It\'s a Tie!* Same score for both of you!\n';
-    message += `🔥 Score: \`${result.winnerXp}%\`\n\n`;
+    message += `🔥 Score: \`${result.winnerXp} pts\`\n\n`;
     message += '💪 You both leveled up! Keep pushing each other!\n';
   } else {
     message += `🎉🏆 *WINNER: ${result.winner}* 🏆🎉\n`;
-    message += `🔥 Score: \`${result.winnerXp}%\`\n\n`;
+    message += `🔥 Score: \`${result.winnerXp} pts\`\n\n`;
     message += `📉 *Runner-up: ${result.loser}*\n`;
-    message += `💀 Score: \`${result.loserXp}%\`\n\n`;
+    message += `💀 Score: \`${result.loserXp} pts\`\n\n`;
     message += `🚨 *PENALTY TASK* 🚨\n`;
     message += `"${result.reward}"\n\n`;
     message += '😈 _Better luck next week!_\n';
   }
 
-  message += '\n_A new week starts now — every task you tick counts._';
+  message += `\n_A new week starts now — you're both back on ${config.rules.startXp}._`;
   return message;
 };
 
@@ -322,9 +323,11 @@ const showWeek = async (msg) => {
     const score = await occurrences.weekScore(id, week);
     const left = await occurrences.excusesLeft(id, week);
     const hits = await Occurrence.find({ userId: id, weekKey: week, status: { $in: ['missed', 'ignored'] } }).sort({ date: 1 }).lean();
-    const bar = '▰'.repeat(Math.round(score.percent / 10)).padEnd(10, '▱');
-    message += `*${config.memberName(id)}* — \`${score.percent}%\` ${bar}\n`;
-    message += `  ${score.done}/${score.due} done · 🙏 ${left} excuses left\n`;
+    const bar = '▰'.repeat(Math.max(0, Math.min(10, Math.round(score.points / 10)))).padEnd(10, '▱');
+    message += `*${config.memberName(id)}* — \`${score.points} pts\` ${bar}\n`;
+    message += `  −${score.lost} so far`;
+    if (score.atStake) message += ` · ${score.atStake} at stake today`;
+    message += ` · ${score.done}/${score.due} done · 🙏 ${left} excuses left\n`;
     const shown = hits.slice(-6);
     for (const h of shown) message += `  ${STATUS_ICON[h.status]} ${h.date.slice(5)} ${h.taskName}\n`;
     if (hits.length > shown.length) message += `  _…and ${hits.length - shown.length} more missed_\n`;
@@ -570,7 +573,7 @@ command('mystats', async (msg) => {
     message += `━━━━━━━━━━━━━━━━\n\n`;
     
     message += `⭐ *Level ${stats.level}*\n`;
-    message += `This week: \`${stats.weeklyXp}%\` of tasks done\n`;
+    message += `This week: \`${stats.weeklyXp}\` points (started on ${config.rules.startXp})\n`;
     message += `Excuses left: \`${stats.excusesLeft}\`\n`;
     message += `Tasks Done: \`${stats.totalTasksCompleted}\`\n\n`;
     if (stats.pendingRewards.length) {
@@ -613,7 +616,7 @@ command('leaderboard', async (msg) => {
     leaderboard.forEach((user, index) => {
       const medal = medals[index] || '▪️';
       message += `${medal} *${user.username}*\n`;
-      message += `   This week: \`${user.weeklyXp}%\`\n`;
+      message += `   This week: \`${user.weeklyXp} pts\`\n`;
       message += `   Level: \`${user.level}\`\n\n`;
     });
     
@@ -1393,9 +1396,9 @@ async function handleAnswer(query, { taskId, ownerId, date, action }) {
   if (o.status === 'done') {
     responseMessage = `✅ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)} did it${o.advance ? ' early' : ''}!`;
     if (streak > 1) responseMessage += `\nStreak: <code>${streak}</code> 🔥`;
-    responseMessage += `\nThis week: <code>${score}%</code>`;
+    responseMessage += `\nThis week: <code>${score} pts</code>`;
   } else if (o.status === 'missed') {
-    responseMessage = `❌ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)}: not done.\nThis week: <code>${score}%</code>`;
+    responseMessage = `❌ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)}: not done (−${config.rules.penalty.missed}).\nThis week: <code>${score} pts</code>`;
   } else if (o.status === 'excused') {
     responseMessage = `🙏 <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)} used an excuse (${excuses} left this week). It won't count against the score.`;
   }

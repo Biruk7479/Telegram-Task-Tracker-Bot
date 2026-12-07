@@ -63,7 +63,7 @@ export default function TodayPanel() {
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-semibold text-gray-900 dark:text-white">{m.name}</h3>
                 <span className="text-sm tabular-nums text-gray-600 dark:text-gray-300">
-                  {m.done}/{m.total} done · week {m.weeklyXp}%
+                  {m.done}/{m.total} done · {m.weeklyXp} pts
                 </span>
               </div>
               <div className="mt-2 h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">

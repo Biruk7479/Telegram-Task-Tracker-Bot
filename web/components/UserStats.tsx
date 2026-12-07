@@ -1,7 +1,7 @@
 'use client';
 
-// One member's card: this week's score (the % of tasks so far that are done),
-// how many that is, level and excuses left.
+// One member's card: this week's points (both start on 100 and lose points
+// for tasks not done), what today could still cost, level and excuses left.
 import { useEffect, useState } from 'react';
 import { apiService, User, WeekScore } from '../lib/api';
 
@@ -10,12 +10,12 @@ interface UserStatsProps {
   showStreaks?: boolean;
 }
 
-const mood = (percent: number, due: number) => {
-  if (due === 0) return '🌱 Fresh week — tick your first task to get going';
-  if (percent === 100) return '✨ Perfect so far — every task done!';
-  if (percent >= 75) return '💪 Great job staying on track!';
-  if (percent >= 40) return '🙂 Good start — a few more ticks will lift it';
-  return '⏳ Lots still open — every tick counts';
+const mood = (points: number, start: number, atStake: number) => {
+  if (points >= start && !atStake) return '✨ Nothing lost — perfect so far!';
+  if (points >= start) return `✨ Nothing lost yet — ${atStake} points at stake today`;
+  if (points >= start * 0.75) return atStake ? `💪 Holding on — ${atStake} more at stake today` : '💪 Holding on well';
+  if (points >= start * 0.4) return atStake ? `😬 Slipping — tick today's tasks to save ${atStake}` : '😬 Slipping — no more misses';
+  return atStake ? `🚨 In dare territory — ${atStake} more at stake today` : '🚨 In dare territory';
 };
 
 export default function UserStats({ userId }: UserStatsProps) {
@@ -32,7 +32,7 @@ export default function UserStats({ userId }: UserStatsProps) {
         if (!alive) return;
         setUser(u);
         const mine = week?.members.find((m) => m.userId === userId);
-        setScore(mine?.score ?? (mine ? { percent: mine.xp, due: 0, done: 0, missed: 0, ignored: 0, excused: 0, pending: 0 } : null));
+        setScore(mine?.score ?? (mine ? { points: mine.xp, start: 100, lost: 100 - mine.xp, atStake: 0, percent: 0, due: 0, done: 0, missed: 0, ignored: 0, excused: 0, pending: 0 } : null));
         setExcusesLeft(mine?.excusesLeft ?? null);
       })
       .catch((error) => console.error('Error loading user:', error))
@@ -62,10 +62,12 @@ export default function UserStats({ userId }: UserStatsProps) {
     );
   }
 
-  const percent = score?.percent ?? user.weeklyXp ?? 0;
-  const barColor = percent >= 75
+  const start = score?.start ?? 100;
+  const points = score?.points ?? user.weeklyXp ?? start;
+  const fill = Math.max(0, Math.min(100, (points / start) * 100));
+  const barColor = fill >= 75
     ? 'from-emerald-500 to-emerald-300'
-    : percent >= 40 ? 'from-amber-500 to-amber-300' : 'from-rose-500 to-rose-300';
+    : fill >= 40 ? 'from-amber-500 to-amber-300' : 'from-rose-500 to-rose-300';
 
   return (
     <div className="bg-gradient-to-br from-white to-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-black rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
@@ -77,15 +79,17 @@ export default function UserStats({ userId }: UserStatsProps) {
           </div>
         </div>
         <div className="text-right">
-          <div className="text-4xl sm:text-5xl font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">{percent}<span className="text-2xl text-gray-400">%</span></div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">this week</div>
+          <div className="text-4xl sm:text-5xl font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">{points}<span className="text-2xl text-gray-400"> pts</span></div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            {score?.lost ? `−${score.lost} this week` : `of ${start} this week`}
+          </div>
         </div>
       </div>
 
       <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 overflow-hidden shadow-inner">
-        <div className={`h-3 bg-gradient-to-r ${barColor} transition-all duration-500 ease-out`} style={{ width: `${Math.max(2, percent)}%` }} />
+        <div className={`h-3 bg-gradient-to-r ${barColor} transition-all duration-500 ease-out`} style={{ width: `${Math.max(2, fill)}%` }} />
       </div>
-      <div className="text-sm text-gray-600 dark:text-gray-400 mt-2">{mood(percent, score?.due ?? 0)}</div>
+      <div className="text-sm text-gray-600 dark:text-gray-400 mt-2">{mood(points, start, score?.atStake ?? 0)}</div>
 
       <div className="grid grid-cols-3 gap-3 mt-6">
         <div className="bg-emerald-50 dark:bg-emerald-900/20 p-4 rounded-xl border border-emerald-200 dark:border-emerald-800">

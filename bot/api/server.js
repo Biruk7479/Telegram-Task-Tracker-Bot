@@ -116,7 +116,7 @@ router.get('/api/board', handle(async (req, res) => {
     return {
       ...d,
       level: user?.level || 1,
-      weeklyXp: score.percent,
+      weeklyXp: score.points,
       score,
       excusesLeft: await occurrences.excusesLeft(d.userId, week),
       pendingRewards: user?.pendingRewards || [],
@@ -179,7 +179,7 @@ router.get('/api/week', handle(async (req, res) => {
     return {
       userId,
       name: config.memberName(userId),
-      xp: score.percent,
+      xp: score.points,
       score,
       excusesLeft: await occurrences.excusesLeft(userId, week),
       // Every task missed this week (said no, short of target, or never answered).

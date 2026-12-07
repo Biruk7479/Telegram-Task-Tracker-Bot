@@ -85,7 +85,7 @@ export default function RulesPage() {
               <div className="flex items-start gap-3">
                 <span className="text-blue-600 dark:text-blue-400 font-bold mt-1">•</span>
                 <p className="text-lg">
-                  Your score is the <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded font-bold">% of this week&apos;s tasks</span> you&apos;ve finished so far, from 0 to 100
+                  You both start every week on <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded font-bold">100 points</span> and lose points for every task you don&apos;t do
                 </p>
               </div>
               <div className="flex items-start gap-3">
@@ -97,13 +97,13 @@ export default function RulesPage() {
               <div className="flex items-start gap-3">
                 <span className="text-green-600 dark:text-green-400 font-bold mt-1">•</span>
                 <p className="text-lg">
-                  Every task you tick <span className="font-bold">raises</span> your score straight away — from the app, a widget, the bot or this site
+                  Ticking a task <span className="font-bold">saves</span> its points — from the app, a widget, the bot or this site
                 </p>
               </div>
               <div className="flex items-start gap-3">
                 <span className="text-red-600 dark:text-red-400 font-bold mt-1">•</span>
                 <p className="text-lg">
-                  Today&apos;s tasks count from the start of the day, so your score climbs as you work through them; missed ones <span className="font-bold text-red-600 dark:text-red-400">pull it down</span>
+                  Anything still unticked when the day closes at 6:00 AM <span className="font-bold text-red-600 dark:text-red-400">costs you points</span>; there&apos;s no floor, so the score can go below zero
                 </p>
               </div>
             </div>
@@ -162,28 +162,28 @@ export default function RulesPage() {
                     <span className="text-2xl">✅</span>
                     <h3 className="font-bold text-lg text-green-700 dark:text-green-300">Click Yes</h3>
                   </div>
-                  <p>Counts as done and raises your score. Streak continues! Tap again to untick.</p>
+                  <p>Counts as done and costs nothing. Streak continues! Tap again to untick.</p>
                 </div>
                 <div className="bg-red-50 dark:bg-red-900/20 rounded-xl p-5 border border-red-200 dark:border-red-800">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-2xl">❌</span>
                     <h3 className="font-bold text-lg text-red-700 dark:text-red-300">Click No</h3>
                   </div>
-                  <p>Counts as not done. Streak resets to 0. Changed your mind? Switching to Yes before the day closes fixes it.</p>
+                  <p>Costs 10 points. Streak resets to 0. Changed your mind? Switching to Yes before the day closes gives them back.</p>
                 </div>
                 <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded-xl p-5 border border-yellow-200 dark:border-yellow-800">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-2xl">🙏</span>
                     <h3 className="font-bold text-lg text-yellow-700 dark:text-yellow-300">Click Excuse</h3>
                   </div>
-                  <p>The task is left out of your score and your streak is kept. Only 2 excuses per week, so save them for real reasons.</p>
+                  <p>Costs nothing and your streak is kept. Only 2 excuses per week, so save them for real reasons.</p>
                 </div>
                 <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-5 border border-blue-200 dark:border-blue-800">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-2xl">➕</span>
                     <h3 className="font-bold text-lg text-blue-700 dark:text-blue-300">Counter tasks</h3>
                   </div>
-                  <p>Tasks like &quot;2 job applications&quot; take ➕1 taps and give partial credit as you go. Reaching the target counts as done.</p>
+                  <p>Tasks like &quot;2 job applications&quot; take ➕1 taps. Reaching the target counts as done; stopping short costs 10.</p>
                 </div>
               </div>
               <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-5 border border-blue-200 dark:border-blue-800">
@@ -203,7 +203,7 @@ export default function RulesPage() {
                   How each task counts
                 </h2>
                 <p className="text-red-700 dark:text-red-300 text-lg font-semibold">
-                  🔥 Finished tasks lift you up. Missed ones drag the % down.
+                  🔥 Start on 100. Every task you skip takes points off.
                 </p>
               </div>
             </div>
@@ -211,10 +211,10 @@ export default function RulesPage() {
             <div className="bg-white dark:bg-gray-800 rounded-xl p-6 mb-6 shadow-md">
               <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">What each answer is worth</h3>
               <div className="divide-y divide-gray-200 dark:divide-gray-700 text-lg text-gray-700 dark:text-gray-300">
-                <div className="flex justify-between py-3"><span>✅ Done</span><span className="font-mono font-bold text-green-600 dark:text-green-400">1 task</span></div>
-                <div className="flex justify-between py-3"><span>➕ Counter part-way (1 of 2)</span><span className="font-mono font-bold text-green-600 dark:text-green-400">½ task</span></div>
-                <div className="flex justify-between py-3"><span>🙏 Excused (2 per week)</span><span className="font-mono font-bold text-yellow-600 dark:text-yellow-400">not counted</span></div>
-                <div className="flex justify-between py-3"><span>❌ Said No · 👻 never answered</span><span className="font-mono font-bold text-red-600 dark:text-red-400">0</span></div>
+                <div className="flex justify-between py-3"><span>✅ Done</span><span className="font-mono font-bold text-green-600 dark:text-green-400">0</span></div>
+                <div className="flex justify-between py-3"><span>🙏 Excused (2 per week)</span><span className="font-mono font-bold text-yellow-600 dark:text-yellow-400">0</span></div>
+                <div className="flex justify-between py-3"><span>❌ Said No · ➕ counter short of its target</span><span className="font-mono font-bold text-red-600 dark:text-red-400">−10</span></div>
+                <div className="flex justify-between py-3"><span>👻 Never answered by 6:00 AM</span><span className="font-mono font-bold text-red-600 dark:text-red-400">−15</span></div>
               </div>
             </div>
 
@@ -222,8 +222,9 @@ export default function RulesPage() {
               <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Example</h3>
               <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-6 space-y-3 font-mono text-sm">
                 <p>Monday, 4 tasks each. Zen does 3 and says No to Gym. Lily does 2, ignores Bible and finishes 1 of 2 job applications.</p>
-                <p className="ml-4">• Zen: 3 ÷ 4 = <span className="font-bold">75%</span></p>
-                <p className="ml-4">• Lily: (2 + ½) ÷ 4 = <span className="font-bold text-red-600 dark:text-red-400">63%</span></p>
+                <p className="ml-4">• Zen: 100 − 10 = <span className="font-bold">90</span></p>
+                <p className="ml-4">• Lily: 100 − 15 − 10 = <span className="font-bold text-red-600 dark:text-red-400">75</span></p>
+                <p>If the week ended there, Lily would get the dare.</p>
               </div>
             </div>
 
@@ -275,7 +276,7 @@ export default function RulesPage() {
                   </p>
                   <p className="text-lg flex items-start gap-2">
                     <span>🎁</span>
-                    <span>Loser receives a random <span className="font-bold">reward task</span> to complete</span>
+                    <span>The lower score gets a random <span className="font-bold">dare</span> to complete</span>
                   </p>
                 </div>
               </div>
@@ -284,11 +285,11 @@ export default function RulesPage() {
                 <div className="space-y-2 text-gray-700 dark:text-gray-300">
                   <p className="text-lg flex items-start gap-2">
                     <span>⚖️</span>
-                    <span>Same score → Both level up, no reward task</span>
+                    <span>Same score → Both level up, no dare</span>
                   </p>
                   <p className="text-lg flex items-start gap-2">
                     <span>💯</span>
-                    <span>Both at 100% (perfect week) → Both level up!</span>
+                    <span>Both still on 100 (perfect week) → Both level up!</span>
                   </p>
                 </div>
               </div>
