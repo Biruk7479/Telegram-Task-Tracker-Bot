@@ -112,7 +112,27 @@ export interface CalendarDay {
   tasksFailed: number;
 }
 
+export interface WeekScore {
+  percent: number;
+  due: number;
+  done: number;
+  missed: number;
+  ignored: number;
+  excused: number;
+  pending: number;
+}
+
+export interface WeekReport {
+  weekKey: string;
+  members: { userId: string; name: string; xp: number; score?: WeekScore; excusesLeft: number }[];
+}
+
 export const apiService = {
+  getWeek: async (week?: string): Promise<WeekReport> => {
+    const response = await api.get('/api/week', { params: week ? { week } : {} });
+    return response.data;
+  },
+
   // Log in as one member; the token is attached to every later request.
   login: async (password: string): Promise<AuthUser> => {
     const response = await api.post('/api/auth/login', { password });

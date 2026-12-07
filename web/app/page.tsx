@@ -5,6 +5,8 @@ import Calendar from '../components/Calendar';
 import UserStats from '../components/UserStats';
 import UserStreaks from '../components/UserStreaks';
 import TaskList from '../components/TaskList';
+import SiteNav from '../components/SiteNav';
+import { apiService } from '../lib/api';
 
 export default function Home() {
   const [selectedView, setSelectedView] = useState<'calendar' | 'tasks'>('calendar');
@@ -29,85 +31,63 @@ export default function Home() {
     }
   }, [darkMode]);
 
-  // Hardcoded user IDs from .env
+  // The two members (ids from the server's .env); names come from the server
+  // so every card agrees with the bot and the app.
   const user1Id = '5780476905';
-  const user1Name = 'Zen';
   const user2Id = '1362950195';
-  const user2Name = 'Lily';
+  const [names, setNames] = useState<Record<string, string>>({ [user1Id]: 'Aj', [user2Id]: 'Lily' });
+  useEffect(() => {
+    apiService.getUsers()
+      .then((users) => setNames((prev) => ({ ...prev, ...Object.fromEntries(users.map((u) => [u.telegramId, u.username])) })))
+      .catch(() => {});
+  }, []);
+  const user1Name = names[user1Id];
+  const user2Name = names[user2Id];
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50 bg-white/95 dark:bg-gray-950/95 backdrop-blur-sm">
-        <div className="container mx-auto px-6 py-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">
-                Task Tracker
-              </h1>
-              <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
-                Build habits together
-              </p>
-            </div>
-            
-            <div className="flex items-center gap-4">
-              {/* Dark Mode Toggle */}
-              <button
-                onClick={() => setDarkMode(!darkMode)}
-                className="p-2 rounded-lg bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition"
-                title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              >
-                {darkMode ? '☀️' : '🌙'}
-              </button>
-              
-              {/* View Toggle */}
-              <div className="flex gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
-              <button
-                onClick={() => setSelectedView('calendar')}
-                className={`px-5 py-2 rounded-md text-sm font-medium transition ${
-                  selectedView === 'calendar'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                Calendar
-              </button>
-              <button
-                onClick={() => setSelectedView('tasks')}
-                className={`px-5 py-2 rounded-md text-sm font-medium transition ${
-                  selectedView === 'tasks'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                Tasks
-              </button>
-              <a
-                href="/plan"
-                className="px-5 py-2 rounded-md text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-800 transition"
-              >
-                Plan
-              </a>
-              <a
-                href="/rules"
-                className="px-5 py-2 rounded-md text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-800 transition"
-              >
-                Rules
-              </a>
-              <a
-                href="/manage"
-                className="px-5 py-2 rounded-md text-sm font-medium bg-blue-500 hover:bg-blue-600 text-white transition shadow-sm"
-              >
-                Manage
-              </a>
-            </div>
+        <div className="container mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">
+              Task Tracker
+            </h1>
+            <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
+              Build habits together
+            </p>
           </div>
+          <SiteNav active="home">
+            <button
+              onClick={() => setDarkMode(!darkMode)}
+              className="p-2 rounded-lg bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition flex-shrink-0"
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {darkMode ? '☀️' : '🌙'}
+            </button>
+          </SiteNav>
         </div>
-      </div>
       </header>
 
       {/* Main Content */}
-      <main className="container mx-auto px-4 py-8 max-w-[1600px]">
+      <main className="container mx-auto px-4 py-6 sm:py-8 max-w-[1600px]">
+        <div className="flex justify-center mb-6">
+          <div className="inline-flex gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
+            {(['calendar', 'tasks'] as const).map((view) => (
+              <button
+                key={view}
+                onClick={() => setSelectedView(view)}
+                className={`px-5 py-2 rounded-md text-sm font-medium transition capitalize ${
+                  selectedView === view
+                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                {view === 'calendar' ? 'This week & calendar' : 'Tasks'}
+              </button>
+            ))}
+          </div>
+        </div>
         {selectedView === 'calendar' ? (
           <div className="flex flex-col xl:flex-row gap-6">
             {/* Left Column - Aj's Streaks */}

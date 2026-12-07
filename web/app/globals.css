@@ -208,3 +208,7 @@ html[data-surface='blur'] :is(.day-cell, button, li, .rounded-md) {
     text-wrap: balance;
   }
 }
+
+/* Sideways-scrolling nav on phones, without a scrollbar. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

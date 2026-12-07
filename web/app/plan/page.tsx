@@ -5,6 +5,7 @@
 // /api/structure, which the tracker can rewrite from its Settings page.
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import SiteNav from '../../components/SiteNav';
 import { apiService, StructureArea } from '../../lib/api';
 
 const COLUMNS: { owner: StructureArea['owner']; title: string; subtitle: string; accent: string }[] = [
@@ -53,13 +54,13 @@ export default function PlanPage() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
       <header className="border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50 bg-white/95 dark:bg-gray-950/95 backdrop-blur-sm">
-        <div className="container mx-auto px-6 py-6">
-          <div className="flex items-center justify-between">
+        <div className="container mx-auto px-4 sm:px-6 py-4 sm:py-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">Task Tracker</h1>
               <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Build habits together</p>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 onClick={toggleDarkMode}
                 className="p-2 rounded-lg bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition"
@@ -67,20 +68,7 @@ export default function PlanPage() {
               >
                 {darkMode ? '☀️' : '🌙'}
               </button>
-              <div className="flex gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
-                <Link href="/" className="px-5 py-2 rounded-md text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-800 transition">
-                  Calendar
-                </Link>
-                <span className="px-5 py-2 rounded-md text-sm font-medium bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm">
-                  Plan
-                </span>
-                <Link href="/rules" className="px-5 py-2 rounded-md text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-800 transition">
-                  Rules
-                </Link>
-                <Link href="/manage" className="px-5 py-2 rounded-md text-sm font-medium bg-blue-500 hover:bg-blue-600 text-white transition shadow-sm">
-                  Manage
-                </Link>
-              </div>
+              <SiteNav active="plan" />
             </div>
           </div>
         </div>

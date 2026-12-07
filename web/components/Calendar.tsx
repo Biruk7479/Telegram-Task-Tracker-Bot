@@ -172,12 +172,12 @@ export default function Calendar({ userId, username }: CalendarProps) {
   return (
     <div className="cal-card bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-4 sm:p-8">
       <div className="mb-6 sm:mb-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-          <div>
-            <h2 className="text-xl md:text-3xl font-semibold tracking-tight text-gray-900 dark:text-white">{username}'s Activity</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <div className="min-w-0">
+            <h2 className="text-xl md:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white whitespace-nowrap">{username}&apos;s Activity</h2>
             <p className="text-gray-600 dark:text-gray-300 text-sm mt-1">Track your daily consistency</p>
           </div>
-          <div className="flex items-center justify-between gap-2 bg-gray-100 dark:bg-gray-800 p-1.5 rounded-xl border border-gray-200 dark:border-gray-700 self-stretch sm:self-auto">
+          <div className="flex items-center justify-between gap-2 bg-gray-100 dark:bg-gray-800 p-1.5 rounded-xl border border-gray-200 dark:border-gray-700">
             <button
               onClick={previousMonth}
               className="p-2 hover:bg-white dark:hover:bg-gray-700 rounded-lg transition-all hover:shadow-sm text-gray-700 dark:text-gray-300"
