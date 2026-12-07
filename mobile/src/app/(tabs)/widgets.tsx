@@ -229,6 +229,17 @@ export default function WidgetsScreen() {
           ) : null}
         </Card>
 
+        {/* Battery: Samsung puts background apps to sleep, which delays widgets */}
+        <Card style={{ gap: 8 }}>
+          <T bold size={size.lg}>Keep widgets quick</T>
+          <T size={size.sm} muted>
+            Phones put apps they think you don&apos;t use to sleep, and then widgets update late or stay on
+            &quot;Loading&quot; after a restart. In Lizen&apos;s settings, open Battery and choose Unrestricted.
+            On Samsung, also make sure Lizen isn&apos;t in Sleeping or Deep sleeping apps.
+          </T>
+          <Button label="Open Lizen's settings" kind="ghost" onPress={() => Linking.openSettings()} />
+        </Card>
+
         {/* App */}
         <Card style={{ gap: 8 }}>
           <T bold size={size.lg}>App</T>

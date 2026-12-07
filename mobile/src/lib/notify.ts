@@ -69,7 +69,13 @@ const addDays = (dateKey: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
-const at = (dateKey: string, time: string) => new Date(`${dateKey}T${time.padStart(5, '0')}:00${ZONE}`);
+// Days run 06:00 → 06:00, so a task at 01:30 on Monday's list happens early on
+// Tuesday by the calendar.
+const at = (dateKey: string, time: string) => {
+  const hhmm = time.padStart(5, '0');
+  const day = hhmm < '06:00' ? addDays(dateKey, 1) : dateKey;
+  return new Date(`${day}T${hhmm}:00${ZONE}`);
+};
 
 const scheduledOn = (t: Task & { startDate?: string }, dateKey: string) => {
   if (t.type === 'flexible' || !t.schedule?.time) return false;

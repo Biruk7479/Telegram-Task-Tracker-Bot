@@ -63,9 +63,15 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     } catch (err) {
       await logWidget(`Tap failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  } else if (widgetAction === 'WIDGET_ADDED' || widgetAction === 'WIDGET_RESIZED' || click) {
-    // Draw something right away from what the phone already has.
-    props.renderWidget(renderWidget(name, await cachedWidgetData({ withMonth: name === 'Month' }), widgetInfo, prefs));
+  } else {
+    // Always draw straight away from what the phone already has. After a
+    // reboot, or when Android has closed the app, the widget is blank until
+    // this first draw, and the server can take many seconds to answer.
+    try {
+      props.renderWidget(renderWidget(name, await cachedWidgetData({ withMonth: name === 'Month' }), widgetInfo, prefs));
+    } catch (err) {
+      await logWidget(`Could not draw from the saved copy: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   const data = await loadWidgetData({ withMonth: name === 'Month' });

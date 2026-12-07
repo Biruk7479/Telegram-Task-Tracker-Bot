@@ -52,9 +52,17 @@ const membersOf = (data: WidgetData) => {
 const colorOf = (data: WidgetData, userId: string | undefined, look: Look) =>
   (userId && userId === data.meId ? look.accent : look.partner);
 
-const nowHHMM = () => {
+// A day runs 06:00 → 06:00 (the server's closeHour), so a 21:00 task is
+// overdue at 00:30 and a 07:00 task is not yet due at 05:00. Clock times are
+// compared as minutes since 06:00.
+const DAY_START_MIN = 6 * 60;
+const sinceDayStart = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h * 60 + (m || 0) - DAY_START_MIN + 1440) % 1440;
+};
+const nowSinceDayStart = () => {
   const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return (d.getHours() * 60 + d.getMinutes() - DAY_START_MIN + 1440) % 1440;
 };
 
 const dateLabel = (dateKey: string) => {
@@ -71,7 +79,7 @@ const checkState = (o: Occurrence): CheckState => {
 };
 
 const isOverdue = (o: Occurrence, today: string) =>
-  o.status === 'pending' && (o.date < today || (!!o.time && o.date === today && o.time < nowHHMM()));
+  o.status === 'pending' && (o.date < today || (!!o.time && o.date === today && sinceDayStart(o.time) < nowSinceDayStart()));
 
 // Open items first (yesterday's, then by time), then the finished ones.
 const sortForList = (list: Occurrence[]) => [...list].sort((a, b) => {

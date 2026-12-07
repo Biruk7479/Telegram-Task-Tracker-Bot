@@ -30,7 +30,6 @@ const localParts = (date = new Date()) => {
 
 const toDateKey = (date) => localParts(new Date(date)).dateKey;
 
-const todayKey = (now = new Date()) => localParts(now).dateKey;
 
 const isDateKey = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -38,6 +37,14 @@ const addDays = (dateKey, n) => {
   const d = new Date(`${dateKey}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+};
+
+// The day an instant belongs to. Days run from closeHour (06:00) to 06:00 the
+// next morning, the same hour a day locks, so at 00:30 on Tuesday it is still
+// Monday: Monday's list stays on screen (ticked tasks included) until 06:00.
+const todayKey = (now = new Date()) => {
+  const { dateKey, hour } = localParts(now);
+  return hour < config.rules.closeHour ? addDays(dateKey, -1) : dateKey;
 };
 
 // 0 = Sunday … 6 = Saturday, matching task.schedule.days

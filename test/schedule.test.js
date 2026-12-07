@@ -10,6 +10,15 @@ test('day keys follow Addis Ababa, not the server clock', () => {
   assert.equal(time.localParts(new Date('2026-10-17T22:30:00Z')).time, '01:30');
 });
 
+test('a day runs 06:00 to 06:00: after midnight it is still the day before', () => {
+  assert.equal(time.todayKey(at('2026-12-08', '00:30')), '2026-12-07'); // Tue 00:30 is still Monday
+  assert.equal(time.todayKey(at('2026-12-08', '05:59')), '2026-12-07');
+  assert.equal(time.todayKey(at('2026-12-08', '06:00')), '2026-12-08');
+  // ...and Monday stays open for ticks until exactly then.
+  assert.equal(time.isDayOpen('2026-12-07', at('2026-12-08', '05:59')), true);
+  assert.equal(time.isDayOpen('2026-12-07', at('2026-12-08', '06:00')), false);
+});
+
 test('weeks run Monday to Sunday', () => {
   assert.equal(time.weekKeyOf('2026-10-18'), '2026-10-12'); // Sunday
   assert.equal(time.weekKeyOf('2026-10-19'), '2026-10-19'); // Monday

@@ -6,10 +6,12 @@
 import { useEffect, useState } from 'react';
 import { apiService, type Board, type BoardItem } from '../lib/api';
 
+// Days run 06:00 → 06:00, so times are compared as minutes since 06:00: a
+// 21:00 task is overdue at 00:30, a 07:00 one is not yet due at 05:00.
 const toMinutes = (t?: string) => {
   if (!t) return null;
   const [h, m] = t.split(':').map(Number);
-  return h * 60 + m;
+  return (h * 60 + m - 360 + 1440) % 1440;
 };
 
 function StatusIcon({ item, overdue }: { item: BoardItem; overdue: boolean }) {
