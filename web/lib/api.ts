@@ -127,7 +127,39 @@ export interface WeekReport {
   members: { userId: string; name: string; xp: number; score?: WeekScore; excusesLeft: number }[];
 }
 
+// Today's checklist for both members (GET /api/board, public).
+export interface BoardItem {
+  _id: string;
+  taskId: string;
+  taskName: string;
+  time?: string;
+  status: 'pending' | 'done' | 'missed' | 'ignored' | 'excused' | 'void';
+  progress: number;
+  target: number;
+  unit: string;
+}
+
+export interface BoardMember {
+  userId: string;
+  name: string;
+  done: number;
+  total: number;
+  items: BoardItem[];
+  weeklyXp: number;
+}
+
+export interface Board {
+  today: string;
+  now: string;
+  members: BoardMember[];
+}
+
 export const apiService = {
+  getBoard: async (): Promise<Board> => {
+    const response = await api.get('/api/board');
+    return response.data;
+  },
+
   getWeek: async (week?: string): Promise<WeekReport> => {
     const response = await api.get('/api/week', { params: week ? { week } : {} });
     return response.data;

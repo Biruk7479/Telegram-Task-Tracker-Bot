@@ -6,7 +6,7 @@ import './globals.css'
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'Lizen · Zen & Lily',
+  title: 'Lizen · shared tasks',
   description: 'Track your productivity with gamification',
 }
 

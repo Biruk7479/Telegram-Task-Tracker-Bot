@@ -6,6 +6,7 @@ import UserStats from '../components/UserStats';
 import UserStreaks from '../components/UserStreaks';
 import TaskList from '../components/TaskList';
 import SiteNav from '../components/SiteNav';
+import TodayPanel from '../components/TodayPanel';
 import { apiService } from '../lib/api';
 
 export default function Home() {
@@ -50,9 +51,7 @@ export default function Home() {
       <header className="border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50 bg-white/95 dark:bg-gray-950/95 backdrop-blur-sm">
         <div className="container mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">
-              Task Tracker
-            </h1>
+            <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">Lizen</h1>
             <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
               Build habits together
             </p>
@@ -97,6 +96,8 @@ export default function Home() {
 
             {/* Middle Column - Main Content */}
             <div className="flex-1 order-1 xl:order-2 min-w-0">
+              <TodayPanel />
+
               {/* Stats Row */}
               <div className="grid md:grid-cols-2 gap-6 mb-8">
                 <UserStats userId={user1Id} showStreaks={false} />

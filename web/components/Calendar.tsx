@@ -72,6 +72,10 @@ export default function Calendar({ userId, username }: CalendarProps) {
     const currentDate = new Date(dateYear, dateMonth - 1, dateDay);
     currentDate.setHours(0, 0, 0, 0);
     const isPastDay = currentDate < today;
+    // Days still to come only show what is planned: no colour until they start.
+    if (currentDate > today) {
+      return 'bg-gray-50 hover:bg-gray-100 border border-dashed border-gray-300 text-gray-400';
+    }
     
     // Check task completion status
     const totalTasks = dayData.scheduledTasks.length;
@@ -100,13 +104,26 @@ export default function Calendar({ userId, username }: CalendarProps) {
       return 'bg-emerald-200 text-gray-900 border border-emerald-200';
     }
 
-    // Cyan: Pending tasks (future or current day with no completions yet)
+    // Cyan: today, nothing ticked yet
     if (pendingTasks > 0 && !isPastDay) {
       return 'bg-cyan-300 text-gray-900 border border-cyan-300';
     }
 
     // Default gray for no data
     return 'bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-400';
+  };
+
+  // "3/5" for today and past days, a faint "5" (tasks planned) for days to come.
+  const dayCount = (dayData: CalendarDay) => {
+    const tasks = dayData.scheduledTasks;
+    const [y, m, d] = dayData.date.split('-').map(Number);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (new Date(y, m - 1, d) > today) {
+      return <span className="text-gray-400 font-normal">{tasks.length}</span>;
+    }
+    const done = tasks.filter(t => t.completed === true || t.status === 'excused').length;
+    return `${done}/${tasks.length}`;
   };
 
   const renderCalendar = () => {
@@ -140,15 +157,11 @@ export default function Calendar({ userId, username }: CalendarProps) {
           `}
         >
           <div className="font-medium text-sm text-gray-900">{day}</div>
-          {dayData && (
-            <div className="mt-2 space-y-1">
-              {dayData.scheduledTasks && dayData.scheduledTasks.length > 0 && (
-                <div className="text-2xl font-bold text-gray-900">
-                  {dayData.scheduledTasks.length}
-                </div>
-              )}
+          {dayData?.scheduledTasks?.length ? (
+            <div className="mt-1 text-[10px] sm:text-xs font-semibold text-gray-700 tabular-nums">
+              {dayCount(dayData)}
             </div>
-          )}
+          ) : null}
         </div>
       );
     }
@@ -274,7 +287,7 @@ export default function Calendar({ userId, username }: CalendarProps) {
         </div>
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 bg-cyan-300 rounded-sm"></div>
-          <span>In Progress</span>
+          <span>Today, not started</span>
         </div>
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 bg-red-300 rounded-sm"></div>
@@ -283,6 +296,10 @@ export default function Calendar({ userId, username }: CalendarProps) {
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 bg-red-500 rounded-sm"></div>
           <span>2+ Missed/None</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="w-3 h-3 bg-gray-50 border border-dashed border-gray-300 rounded-sm"></div>
+          <span>Coming up</span>
         </div>
       </div>
     </div>

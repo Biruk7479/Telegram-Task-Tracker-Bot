@@ -97,7 +97,7 @@ export default function DownloadPage() {
       <header className="border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50 bg-white/95 dark:bg-gray-950/95 backdrop-blur-sm">
         <div className="container mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <Link href="/" className="block">
-            <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">Task Tracker</h1>
+            <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white">Lizen</h1>
             <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Build habits together</p>
           </Link>
           <SiteNav active="download" />
