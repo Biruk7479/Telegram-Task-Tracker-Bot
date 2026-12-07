@@ -43,12 +43,12 @@ test('occurrences', { skip }, async (t) => {
     assert.equal(await Occurrence.countDocuments({ taskId: task._id }), 2);
   });
 
-  await t.test('double taps are harmless and switching an answer refunds the XP', async () => {
+  await t.test('double taps are harmless and switching an answer changes the score', async () => {
     const task = await makeTask();
     const now = at(MON, '21:05');
     await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'missed', now });
     await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'missed', now });
-    assert.equal(await occ.weeklyXp(ZEN, MON), 90);
+    assert.equal(await occ.weeklyXp(ZEN, MON), 0);
     assert.equal(await Occurrence.countDocuments({ taskId: task._id, userId: ZEN }), 1);
 
     await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'done', now });
@@ -56,7 +56,7 @@ test('occurrences', { skip }, async (t) => {
     assert.equal((await User.findOne({ telegramId: ZEN })).weeklyXp, 100, 'cache refreshed');
   });
 
-  await t.test('closing: ignored costs more than an honest No; partial counters are missed', async () => {
+  await t.test('closing: unanswered tasks are ignored, partial counters missed with partial credit', async () => {
     const bible = await makeTask();
     const jobs = await makeTask({ name: 'Job apps', target: 2, unit: 'apps' });
     await occ.ensureDay(MON, at(MON, '08:00'));
@@ -67,8 +67,9 @@ test('occurrences', { skip }, async (t) => {
     assert.equal(closed.length, 3); // Zen jobs, Lily bible, Lily jobs
     assert.equal((await get(jobs._id, ZEN, MON)).status, 'missed');
     assert.equal((await get(bible._id, LILY, MON)).status, 'ignored');
-    assert.equal(await occ.weeklyXp(ZEN, MON), 90);
-    assert.equal(await occ.weeklyXp(LILY, MON), 70);
+    assert.equal(await occ.weeklyXp(ZEN, MON), 75); // 1 done + half of 2 apps, of 2
+    assert.equal(await occ.weeklyXp(LILY, MON), 0);
+    assert.equal((await get(bible._id, LILY, MON)).penalty, 15, 'penalty still recorded for history');
   });
 
   await t.test('a closed day cannot be changed; yesterday stays open until 06:00', async () => {
@@ -91,7 +92,7 @@ test('occurrences', { skip }, async (t) => {
     assert.equal(await occ.getMeta('lastClosedDay'), MON);
   });
 
-  await t.test('excuses: 0 XP, limited per week, and only your own count', async () => {
+  await t.test('excuses: do not count, limited per week, and only your own count', async () => {
     const a = await makeTask({ name: 'A', mode: 'pooled' });
     const b = await makeTask({ name: 'B' });
     const c = await makeTask({ name: 'C' });
@@ -104,7 +105,9 @@ test('occurrences', { skip }, async (t) => {
       occ.mark({ taskId: b._id, userId: ZEN, date: TUE, action: 'excused', now: at(TUE) }),
       { status: 409 },
     );
-    assert.equal(await occ.weeklyXp(ZEN, MON), 100);
+    const score = await occ.weekScore(ZEN, MON, at(MON, '10:00'));
+    assert.equal(score.due, 0, 'excused tasks are left out of the score');
+    assert.equal(score.excused, 3);
   });
 
   await t.test('pooled tasks share one result', async () => {
@@ -150,7 +153,8 @@ test('occurrences', { skip }, async (t) => {
     await occ.closeDueDays(monday);
     const [result] = await occ.settleWeeks(monday);
     assert.equal(result.winner, 'Zen');
-    assert.equal(result.loserXp, 0); // 7 × -15, floored at 0
+    assert.equal(result.winnerXp, 100); // 7 of 7 done
+    assert.equal(result.loserXp, 0); // 0 of 7
     assert.deepEqual(await occ.settleWeeks(monday), [], 'never twice');
     assert.equal((await User.findOne({ telegramId: ZEN })).level, 2);
     assert.equal((await User.findOne({ telegramId: LILY })).pendingRewards.length, 1);

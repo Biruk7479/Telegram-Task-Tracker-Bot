@@ -30,6 +30,7 @@ const taskSchema = new mongoose.Schema({
   },
   xpReward: { type: Number, default: 10 },
   active: { type: Boolean, default: true },
+  archivedAt: { type: Date },
   createdBy: { type: String, required: true }, // telegram user id
   assignedTo: [{ type: String }], // array of telegram user ids who should do this task
   googleCalendarEventId: { type: String }, // Google Calendar event ID for syncing

@@ -92,27 +92,43 @@ This command executes:
 
 ## Mobile app
 
-`mobile/` is an Expo (React Native) Android app with the one-screen Board and six
-home-screen widgets. See [mobile/README.md](mobile/README.md) for building the APK.
+`mobile/` is an Expo (React Native) Android app with the one-screen Board and nine
+home-screen widgets you can tick tasks from. See [mobile/README.md](mobile/README.md) for building
+and releasing the APK; the website's `/download` page always offers the latest GitHub release.
 
 ## How scoring works
 
 Every scheduled task becomes one **occurrence** per person per day (`pending → done | missed | ignored | excused`).
-The bot, website and API all read and write these, and weekly XP is calculated from them:
-`100 − this week's penalties`.
+The bot, website, app and widgets all read and write these.
 
-| Answer | XP |
-| --- | --- |
-| Done | 0 |
-| Excused (2 per week) | 0 |
-| Said No, or a counter task short of its target | −10 |
-| Never answered before the day closed | −15 |
+**Weekly score = the % of this week's tasks so far that you finished** (0–100). Today's tasks count
+from the start of the day, so the score climbs as you tick them off. Counter tasks (`target`, e.g. 2 job
+applications) give partial credit as you go; excused tasks (2 per week) are left out entirely.
+The higher score when the week settles levels up; the other owes a penalty task.
 
 - A day stays open until **06:00 the next morning**, then closes. Closing catches up after downtime;
-  days the server was down for entirely are `void` and cost nothing.
+  days the server was down for entirely are `void` and don't count.
 - Each week (Monday–Sunday) settles once, on Monday at 06:00, after Sunday closes.
-- Counter tasks (`target`, e.g. 2 job applications) take `+1` taps. Pooled tasks (`mode: "pooled"`) have one result shared by both.
+- Pooled tasks (`mode: "pooled"`) have one result shared by both.
+- One-time tasks are archived automatically once their day has closed.
+- Missed tasks still record a `penalty` for the history, but it no longer drains the score.
 - Rules live in `bot/config.js` under `rules`.
+
+## Telegram bot
+
+Reminders go to the group chat, one message per person per minute (several tasks due at once become one
+checklist). Every morning (07:30) and evening (21:30) each of you gets a **live checklist**: every task is a
+button, tap to tick, tap again to untick, and the message redraws in place. `/today` sends yours on demand,
+`/app` links to the phone app's download page. Change the times with `DIGEST_MORNING` / `DIGEST_EVENING`.
+
+## Keeping the server awake (cPanel / Passenger)
+
+Passenger stops a Node app after a few idle minutes, which also stops the bot and its scheduler (no
+reminders, days never close). A cPanel cron job that pings the API every 5 minutes keeps it running:
+
+```
+*/5 * * * * curl -fsS -m 30 https://aauaiandrobotics.com/repositories/private/backendAdvanced-telegram-task-tracker/api/health > /dev/null 2>&1
+```
 
 ## Upgrading existing data
 
@@ -134,7 +150,7 @@ Reads are public; writes need `Authorization: Bearer <token>` from `POST /api/au
 | GET | `/api/board` | Everything for the one-screen board and widgets |
 | GET | `/api/day?date=` | Both members' occurrences for a day |
 | GET | `/api/range?from=&to=` | Per-day summary for both members (calendars, widgets; max 62 days) |
-| GET | `/api/week?week=` | Scores, penalties and excuses left |
+| GET | `/api/week?week=` | Scores (`score.percent`, done/due), missed tasks and excuses left |
 | POST | `/api/occurrences/mark` | `{ taskId, date?, action: done\|missed\|excused\|undo\|progress, amount? }` |
 | GET/POST | `/api/goals`, `/api/goals/:id/contribute` | Shared goals such as combined savings |
 | GET | `/api/structure` | Areas by owner (Li / Zen / shared) |

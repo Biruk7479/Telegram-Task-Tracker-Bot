@@ -76,3 +76,27 @@ test('closing: nothing at all is ignored, partial progress is missed', () => {
   assert.equal(closedStatus({ progress: 0 }), 'ignored');
   assert.equal(closedStatus({ progress: 1 }), 'missed');
 });
+
+test('score: share of due tasks finished, open days included, excused left out', () => {
+  const { scoreFrom } = require('../bot/services/schedule');
+  const day = (date, status, extra = {}) => ({ date, status, target: 1, progress: 0, ...extra });
+  const today = '2026-10-14';
+  const rows = [
+    day('2026-10-12', 'done'),
+    day('2026-10-12', 'ignored'),
+    day('2026-10-13', 'missed'),
+    day('2026-10-13', 'excused'),
+    day('2026-10-13', 'void'),
+    day('2026-10-14', 'pending'),
+    day('2026-10-14', 'pending', { target: 2, progress: 1 }), // half a counter
+    day('2026-10-15', 'pending'), // tomorrow: not due yet
+    day('2026-10-16', 'done'), // finished early: counts
+  ];
+  const s = scoreFrom(rows, today);
+  assert.equal(s.due, 6);
+  assert.equal(s.done, 2);
+  assert.equal(s.excused, 1);
+  assert.equal(s.percent, Math.round((100 * 2.5) / 6));
+  assert.deepEqual(scoreFrom([], today), { percent: 0, due: 0, done: 0, missed: 0, ignored: 0, excused: 0, pending: 0 });
+  assert.equal(scoreFrom([day(today, 'done')], today).percent, 100);
+});

@@ -112,10 +112,12 @@ router.get('/api/board', handle(async (req, res) => {
     const user = users.find((u) => u.telegramId === d.userId);
     const streaks = await occurrences.streaksFor(d.userId, now);
     const best = Object.entries(streaks).sort((a, b) => b[1] - a[1])[0];
+    const score = await occurrences.weekScore(d.userId, week, now);
     return {
       ...d,
       level: user?.level || 1,
-      weeklyXp: await occurrences.weeklyXp(d.userId, week),
+      weeklyXp: score.percent,
+      score,
       excusesLeft: await occurrences.excusesLeft(d.userId, week),
       pendingRewards: user?.pendingRewards || [],
       topStreak: best ? { taskId: best[0], days: best[1] } : null,
@@ -172,13 +174,18 @@ router.get('/api/range', handle(async (req, res) => {
 router.get('/api/week', handle(async (req, res) => {
   const week = weekKeyOf(req.query.week || todayKey());
   const penalties = await Occurrence.find({ weekKey: week, penalty: { $gt: 0 } }).sort({ date: 1 }).lean();
-  const members = await Promise.all(config.memberIds().map(async (userId) => ({
-    userId,
-    name: config.memberName(userId),
-    xp: await occurrences.weeklyXp(userId, week),
-    excusesLeft: await occurrences.excusesLeft(userId, week),
-    penalties: penalties.filter((p) => p.userId === userId),
-  })));
+  const members = await Promise.all(config.memberIds().map(async (userId) => {
+    const score = await occurrences.weekScore(userId, week);
+    return {
+      userId,
+      name: config.memberName(userId),
+      xp: score.percent,
+      score,
+      excusesLeft: await occurrences.excusesLeft(userId, week),
+      // Every task missed this week (said no, short of target, or never answered).
+      penalties: penalties.filter((p) => p.userId === userId),
+    };
+  }));
   res.json({ weekKey: week, result: await WeekResult.findOne({ weekKey: week }).lean(), members });
 }));
 

@@ -55,6 +55,30 @@ const streakFrom = (occurrences) => {
   return streak;
 };
 
+// The weekly score: the share of the week's tasks so far that were finished,
+// 0-100. Every task due up to today counts (today's open ones too, so the
+// score climbs as you tick them off); excused and void ones don't count at
+// all. A counter task gets partial credit for its progress. Tasks finished
+// early for a later day count as soon as they are done.
+// occurrences: one person's rows for one week, any order.
+const scoreFrom = (occurrences, today) => {
+  let due = 0;
+  let credit = 0;
+  const counts = { done: 0, missed: 0, ignored: 0, excused: 0, pending: 0 };
+  for (const o of occurrences) {
+    if (o.status === 'void') continue;
+    if (o.status === 'excused') { counts.excused++; continue; }
+    if (o.date > today && o.status !== 'done') continue;
+    due++;
+    if (counts[o.status] !== undefined) counts[o.status]++;
+    const target = o.target || 1;
+    if (o.status === 'done') credit += 1;
+    else if (target > 1 && o.progress > 0) credit += Math.min(o.progress / target, 0.99);
+  }
+  const percent = due ? Math.round((100 * credit) / due) : 0;
+  return { percent, due, ...counts };
+};
+
 // Applies an action to an occurrence's state and returns the new state.
 // action: done | missed | excused | undo | progress (amount may be negative)
 const nextState = (occ, action, amount = 1) => {
@@ -96,5 +120,6 @@ module.exports = {
   penaltyFor,
   closedStatus,
   streakFrom,
+  scoreFrom,
   nextState,
 };

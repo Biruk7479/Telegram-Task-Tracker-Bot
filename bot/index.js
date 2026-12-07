@@ -5,7 +5,7 @@ const { getOrCreateUser, ensureMembers, getUserStats, getLeaderboard } = require
 const { createTask, getActiveTasks, deleteTask, updateTask, getTasksDueNow, parseTime, parseDays, parseCustomDays } = require('./services/taskService');
 const occurrences = require('./services/occurrenceService');
 const { Occurrence } = require('./database/models');
-const { TZ, todayKey, addDays, weekKeyOf, isDayOpen } = require('./utils/time');
+const { TZ, todayKey, addDays, weekKeyOf, isDayOpen, localParts } = require('./utils/time');
 const cron = require('node-cron');
 
 // Connect to database
@@ -20,6 +20,31 @@ console.log('Bot started successfully!');
 const conversationStates = {};
 
 const websiteUrl = config.webUrl;
+const downloadUrl = config.appUrl || new URL('download', websiteUrl).toString();
+
+// Never let the bot token reach a log file.
+const redact = (text) => String(text ?? '').replace(/bot\d+:[\w-]+/g, 'bot<token>');
+const errorText = (err) => redact(err?.response?.body?.description || err?.message || err);
+
+// Sends to Telegram without ever throwing: one failed message (rate limit,
+// network blip) must not stop the rest of a scheduler tick. A 429 is retried
+// once after the wait Telegram asks for.
+async function send(chatId, text, options = {}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await bot.sendMessage(chatId, text, options);
+    } catch (err) {
+      const wait = err?.response?.body?.parameters?.retry_after;
+      if (wait && attempt === 0) {
+        await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+        continue;
+      }
+      console.error(`sendMessage to ${chatId} failed: ${errorText(err)}`);
+      return null;
+    }
+  }
+  return null;
+}
 
 // Only the two members can use the bot. Everyone else gets one polite refusal.
 const refuse = (msg) => bot.sendMessage(msg.chat.id, '🔒 This is a private bot for its two members.');
@@ -54,6 +79,97 @@ const answerKeyboard = (o) => {
   return { inline_keyboard: [row, [{ text: '🙏 Excuse', callback_data: `${base}|e` }]] };
 };
 
+// ==================== LIVE CHECKLISTS ====================
+// One message per person: every task is a button that ticks it (a second tap
+// unticks it; counters go +1), and the message redraws in place, so the group
+// sees progress without a new message for every tap.
+const CHECK_ICON = { done: '✅', missed: '❌', ignored: '👻', excused: '🙏', pending: '⬜️' };
+const esc = (text) => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const shorten = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+const checklistButton = (o) => {
+  const icon = o.status === 'pending' && o.target > 1 && o.progress > 0 ? '🔸' : CHECK_ICON[o.status] || '⬜️';
+  const counter = o.target > 1 ? ` ${o.progress}/${o.target}` : '';
+  const time = o.time ? ` · ${o.time}` : '';
+  return { text: `${icon} ${shorten(o.taskName, 34)}${counter}${time}`, callback_data: `k|${o._id}` };
+};
+
+async function checklistItems(userId, date) {
+  return Occurrence.find({ userId: String(userId), date, status: { $ne: 'void' } })
+    .sort({ time: 1, taskName: 1 }).lean();
+}
+
+async function checklistMessage(userId, date, heading) {
+  const items = await checklistItems(userId, date);
+  const done = items.filter((o) => o.status === 'done').length;
+  const total = items.filter((o) => o.status !== 'excused').length;
+  const score = await occurrences.weeklyXp(userId, weekKeyOf(date));
+  const name = config.memberName(userId);
+  const bar = total ? '▰'.repeat(Math.round((done / total) * 10)).padEnd(10, '▱') : '';
+  const title = heading || `📋 ${name} · ${date === todayKey() ? 'today' : date}`;
+  const lines = [
+    `<b>${esc(title)}</b>`,
+    total ? `${bar}  ${done}/${total} done · week ${score}%` : 'Nothing scheduled 🎈',
+  ];
+  if (total && done === total) lines.push('🎉 All done — nice work!');
+  else if (items.length) lines.push(`<i>Only ${esc(name)} can tick these. Tap again to untick.</i>`);
+  const keyboard = items.map((o) => [checklistButton(o)]);
+  keyboard.push([
+    { text: '🔄 Refresh', callback_data: `kr|${userId}|${dateToken(date)}` },
+    { text: '🌐 Dashboard', url: websiteUrl },
+  ]);
+  return { text: lines.join('\n'), options: { parse_mode: 'HTML', reply_markup: { inline_keyboard: keyboard }, disable_web_page_preview: true } };
+}
+
+async function sendChecklist(chatId, userId, date, heading) {
+  const { text, options } = await checklistMessage(userId, date, heading);
+  return send(chatId, text, options);
+}
+
+// Redraws a checklist after a tap. "message is not modified" is fine.
+async function redrawChecklist(query, userId, date) {
+  const { text, options } = await checklistMessage(userId, date, query.message.text?.split('\n')[0]);
+  await bot.editMessageText(text, { chat_id: query.message.chat.id, message_id: query.message.message_id, ...options })
+    .catch((err) => {
+      if (!/not modified/.test(errorText(err))) console.error(`Checklist redraw failed: ${errorText(err)}`);
+    });
+}
+
+async function handleChecklistTap(query, data) {
+  const userId = query.from.id.toString();
+  const [kind, a, b] = data.split('|');
+
+  if (kind === 'kr') {
+    bot.answerCallbackQuery(query.id, { text: 'Updated' }).catch(() => {});
+    await redrawChecklist(query, a, tokenToDate(b));
+    return;
+  }
+
+  const occ = /^[a-f0-9]{24}$/.test(a) ? await Occurrence.findById(a).lean() : null;
+  if (!occ) {
+    bot.answerCallbackQuery(query.id, { text: 'That task is gone', show_alert: true }).catch(() => {});
+    return;
+  }
+  if (occ.userId !== userId) {
+    bot.answerCallbackQuery(query.id, { text: `Only ${config.memberName(occ.userId)} can tick this one 🙂`, show_alert: true }).catch(() => {});
+    return;
+  }
+
+  const action = occ.status === 'done' ? 'undo' : occ.target > 1 ? 'progress' : 'done';
+  try {
+    const { occurrence: o } = await occurrences.mark({ taskId: occ.taskId, userId, date: occ.date, action, source: 'bot' });
+    const score = await occurrences.weeklyXp(userId, o.weekKey);
+    const toast = o.status === 'done' ? `✅ ${o.taskName} · week ${score}%`
+      : o.target > 1 && o.status === 'pending' && o.progress > 0 ? `${o.taskName} ${o.progress}/${o.target}`
+        : `↩️ Unticked ${o.taskName}`;
+    bot.answerCallbackQuery(query.id, { text: shorten(toast, 190) }).catch(() => {});
+  } catch (error) {
+    if (!error.status) console.error(`Checklist tap failed: ${errorText(error)}`);
+    bot.answerCallbackQuery(query.id, { text: error.status ? `⏰ ${error.message}` : 'Could not save that, try again', show_alert: true }).catch(() => {});
+  }
+  await redrawChecklist(query, occ.userId, occ.date);
+}
+
 // Command: /start
 command('start', async (msg) => {
   const chatId = msg.chat.id;
@@ -69,15 +185,16 @@ command('start', async (msg) => {
 I'll help you and your partner stay productive and accountable!
 
 *Available Commands:*
-/today - Both of your days, with buttons
-/week - This week's scores and penalties
+/today - Your checklist for today (tap to tick)
+/week - This week's scores
+/app - Download or update the phone app
 /addtask - Create a new task
 /bulkadd - Add multiple tasks at once
 /edittask - Edit an existing task
 /listtasks - View all active tasks
 /deletetask - Remove a task
 /markdone - Mark a task as completed in advance
-/mystats - View your stats and XP
+/mystats - Your score, level and streaks
 /leaderboard - Compare progress
 /stop - Cancel current action
 /help - Show this message
@@ -121,14 +238,16 @@ Use /bulkadd to add multiple tasks at once using a simple format.
 *Tracking Progress*
 When it's time to complete a task, I'll ask both of you if you completed it. Reply with Yes or No.
 
-*Gamification Rules*
-• *XP System*: Start with ${config.rules.startXp} XP each week. XP only goes down.
-• *Said No*: -${config.rules.penalty.missed} XP (also a counter task short of its target)
-• *Ignored*: -${config.rules.penalty.ignored} XP — not answering costs more than an honest No
-• *Excuse*: 0 XP, ${config.rules.excusesPerWeek} per week
+*How the score works*
+• *Weekly score*: the % of this week's tasks you've finished so far. Every tick raises it.
+• *Counters* (e.g. 2 applications) give partial credit as you go.
+• *Excuse*: the task doesn't count at all, ${config.rules.excusesPerWeek} per week
 • *Deadline*: a day stays open until 0${config.rules.closeHour}:00 the next morning
-• *Winner*: The person with the most XP when the week settles (Monday 0${config.rules.closeHour}:00) levels up!
-• *Loser*: The person with less XP must complete a *Penalty Task*.
+• *Winner*: the higher score when the week settles (Monday 0${config.rules.closeHour}:00) levels up!
+• *Runner-up*: completes a *Penalty Task*.
+
+*Checklists*
+Every morning (${config.rules.digest.morning}) and evening (${config.rules.digest.evening}) I post each of your days as a checklist — tap a task to tick it, tap again to untick.
 
 *Other Commands*
 • /today - See both of your days and answer open tasks
@@ -140,7 +259,8 @@ When it's time to complete a task, I'll ask both of you if you completed it. Rep
 • /listtasks - View all active tasks
 • /deletetask - Remove a task
 • /stop - Cancel any ongoing action
-• /mystats - Check your current XP and Level
+• /mystats - Your score, level and streaks
+• /app - Download or update the Lizen phone app
 • /leaderboard - See who is winning this week
 
 *Website*
@@ -173,23 +293,23 @@ const weekReportMessage = (result) => {
   message += '━━━━━━━━━━━━━━━━\n\n';
 
   if (result.bothPerfect) {
-    message += `🌟 *AMAZING!* Both of you kept all ${config.rules.startXp} XP this week!\n`;
+    message += '🌟 *AMAZING!* Both of you finished every task this week!\n';
     message += '💪 You both leveled up! Keep up the great work!\n';
   } else if (result.isTie) {
-    message += '🤝 *It\'s a Tie!* Both of you have the same XP!\n';
-    message += `🔥 Score: \`${result.winnerXp}\` XP\n\n`;
+    message += '🤝 *It\'s a Tie!* Same score for both of you!\n';
+    message += `🔥 Score: \`${result.winnerXp}%\`\n\n`;
     message += '💪 You both leveled up! Keep pushing each other!\n';
   } else {
     message += `🎉🏆 *WINNER: ${result.winner}* 🏆🎉\n`;
-    message += `🔥 Score: \`${result.winnerXp}\` XP\n\n`;
+    message += `🔥 Score: \`${result.winnerXp}%\`\n\n`;
     message += `📉 *Runner-up: ${result.loser}*\n`;
-    message += `💀 Score: \`${result.loserXp}\` XP\n\n`;
+    message += `💀 Score: \`${result.loserXp}%\`\n\n`;
     message += `🚨 *PENALTY TASK* 🚨\n`;
     message += `"${result.reward}"\n\n`;
     message += '😈 _Better luck next week!_\n';
   }
 
-  message += `\n_A new week starts at ${config.rules.startXp} XP._`;
+  message += '\n_A new week starts now — every task you tick counts._';
   return message;
 };
 
@@ -199,11 +319,15 @@ const showWeek = async (msg) => {
   let message = `📊 *This week* (from ${week})\n━━━━━━━━━━━━━━━━\n\n`;
 
   for (const id of config.memberIds()) {
-    const xp = await occurrences.weeklyXp(id, week);
+    const score = await occurrences.weekScore(id, week);
     const left = await occurrences.excusesLeft(id, week);
-    const hits = await Occurrence.find({ userId: id, weekKey: week, penalty: { $gt: 0 } }).sort({ date: 1 }).lean();
-    message += `*${config.memberName(id)}* — ♥ \`${xp}\` / ${config.rules.startXp} · 🙏 ${left} excuses left\n`;
-    for (const h of hits) message += `  ${STATUS_ICON[h.status]} ${h.date.slice(5)} ${h.taskName} \`-${h.penalty}\`\n`;
+    const hits = await Occurrence.find({ userId: id, weekKey: week, status: { $in: ['missed', 'ignored'] } }).sort({ date: 1 }).lean();
+    const bar = '▰'.repeat(Math.round(score.percent / 10)).padEnd(10, '▱');
+    message += `*${config.memberName(id)}* — \`${score.percent}%\` ${bar}\n`;
+    message += `  ${score.done}/${score.due} done · 🙏 ${left} excuses left\n`;
+    const shown = hits.slice(-6);
+    for (const h of shown) message += `  ${STATUS_ICON[h.status]} ${h.date.slice(5)} ${h.taskName}\n`;
+    if (hits.length > shown.length) message += `  _…and ${hits.length - shown.length} more missed_\n`;
     message += '\n';
   }
 
@@ -218,24 +342,28 @@ command('today', async (msg) => {
   const userId = msg.from.id.toString();
   const today = todayKey();
   const yesterday = addDays(today, -1);
+  await occurrences.ensureDay(today);
   const members = await occurrences.dayView(today);
 
   let message = `🗓 *Today* · ${today}\n━━━━━━━━━━━━━━━━\n`;
   for (const m of members) {
+    if (m.userId === userId) continue;
     message += `\n*${m.name}* — ${m.done}/${m.total}\n`;
     message += m.items.length ? m.items.map((o) => `  ${occLabel(o)}`).join('\n') + '\n' : '  _Nothing scheduled_\n';
   }
-  await bot.sendMessage(msg.chat.id, message, { parse_mode: 'Markdown' });
+  await send(msg.chat.id, message, { parse_mode: 'Markdown' });
 
-  // Your own open items, yesterday's included while it is still open.
-  const mine = await Occurrence.find({
-    userId, status: 'pending', date: { $in: isDayOpen(yesterday) ? [yesterday, today] : [today] },
-  }).sort({ date: 1, time: 1 }).lean();
-  for (const o of mine) {
-    const when = o.date === today ? '' : ' (yesterday)';
-    await bot.sendMessage(msg.chat.id, `${occLabel(o)}${when}`, { reply_markup: answerKeyboard(o) });
-  }
+  // Your own day as one tappable checklist, plus yesterday's while it is open.
+  const yesterdayOpen = isDayOpen(yesterday)
+    && await Occurrence.exists({ userId, date: yesterday, status: 'pending' });
+  if (yesterdayOpen) await sendChecklist(msg.chat.id, userId, yesterday, `⏳ ${config.memberName(userId)} · yesterday (closes 0${config.rules.closeHour}:00)`);
+  await sendChecklist(msg.chat.id, userId, today);
 });
+
+// Command: /app — where to download or update the phone app.
+command('app', (msg) => send(msg.chat.id,
+  `📱 <b>Lizen for Android</b>\nHome-screen widgets you can tick tasks from, reminders and the weekly duel.\n\n<a href="${downloadUrl}">Download or update the app</a>`,
+  { parse_mode: 'HTML', disable_web_page_preview: true }));
 
 // Command: /addtask
 command('addtask', (msg) => {
@@ -442,7 +570,7 @@ command('mystats', async (msg) => {
     message += `━━━━━━━━━━━━━━━━\n\n`;
     
     message += `⭐ *Level ${stats.level}*\n`;
-    message += `Weekly XP: \`${stats.weeklyXp}\` / \`${config.rules.startXp}\`\n`;
+    message += `This week: \`${stats.weeklyXp}%\` of tasks done\n`;
     message += `Excuses left: \`${stats.excusesLeft}\`\n`;
     message += `Tasks Done: \`${stats.totalTasksCompleted}\`\n\n`;
     if (stats.pendingRewards.length) {
@@ -485,7 +613,7 @@ command('leaderboard', async (msg) => {
     leaderboard.forEach((user, index) => {
       const medal = medals[index] || '▪️';
       message += `${medal} *${user.username}*\n`;
-      message += `   Weekly: \`${user.weeklyXp}\` / \`${config.rules.startXp}\` XP\n`;
+      message += `   This week: \`${user.weeklyXp}%\`\n`;
       message += `   Level: \`${user.level}\`\n\n`;
     });
     
@@ -1020,6 +1148,12 @@ bot.on('callback_query', async (query) => {
     return;
   }
 
+  // Checklist buttons: k|<occurrenceId> ticks/unticks, kr|<userId>|<yyyymmdd> redraws.
+  if (/^kr?\|/.test(data)) {
+    await handleChecklistTap(query, data);
+    return;
+  }
+
   // Answer buttons: c|<taskId>|<userId>|<yyyymmdd>|<y|n|e|p>, plus the formats
   // used by buttons sent before this version (markdone_<taskId>, complete_…).
   const answer = parseAnswer(data, query);
@@ -1246,7 +1380,7 @@ async function handleAnswer(query, { taskId, ownerId, date, action }) {
   bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: query.message.message_id }).catch(() => {});
 
   const week = o.weekKey;
-  const [xp, streaks, excuses] = await Promise.all([
+  const [score, streaks, excuses] = await Promise.all([
     occurrences.weeklyXp(userId, week),
     occurrences.streaksFor(userId),
     occurrences.excusesLeft(userId, week),
@@ -1257,18 +1391,18 @@ async function handleAnswer(query, { taskId, ownerId, date, action }) {
 
   let responseMessage;
   if (o.status === 'done') {
-    responseMessage = `✅ <b>${o.taskName}</b>${dayNote}\n${username} did it${o.advance ? ' early' : ''}!`;
+    responseMessage = `✅ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)} did it${o.advance ? ' early' : ''}!`;
     if (streak > 1) responseMessage += `\nStreak: <code>${streak}</code> 🔥`;
-    responseMessage += `\nWeekly XP: <code>${xp}</code>`;
+    responseMessage += `\nThis week: <code>${score}%</code>`;
   } else if (o.status === 'missed') {
-    responseMessage = `❌ <b>${o.taskName}</b>${dayNote}\n${username}: not done.\nWeekly XP: <code>-${o.penalty}</code> → <code>${xp}</code> 📉`;
+    responseMessage = `❌ <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)}: not done.\nThis week: <code>${score}%</code>`;
   } else if (o.status === 'excused') {
-    responseMessage = `🙏 <b>${o.taskName}</b>${dayNote}\n${username} used an excuse (${excuses} left this week). No XP lost.`;
+    responseMessage = `🙏 <b>${esc(o.taskName)}</b>${dayNote}\n${esc(username)} used an excuse (${excuses} left this week). It won't count against the score.`;
   }
   responseMessage += pooled;
   responseMessage += `\n<a href="${websiteUrl}">View Dashboard</a>`;
 
-  bot.sendMessage(chatId, responseMessage, { parse_mode: 'HTML', disable_web_page_preview: true });
+  send(chatId, responseMessage, { parse_mode: 'HTML', disable_web_page_preview: true });
 }
 
 // ==================== SCHEDULER ====================
@@ -1280,16 +1414,58 @@ async function handleAnswer(query, { taskId, ownerId, date, action }) {
 let lastEnsuredDay = null;
 let ticking = false;
 
+// This minute's reminders, one message per person: a single task gets the
+// Done / No / Excuse buttons, several at once become one checklist.
 async function sendReminders(now) {
   const today = todayKey(now);
   const tasks = await getTasksDueNow(now);
-  for (const task of tasks) {
-    const rows = await Occurrence.find({ taskId: task._id, date: today }).lean();
-    for (const o of rows) {
-      if (o.status !== 'pending') continue; // done early, excused, or voided
+  if (!tasks.length) return;
+  const rows = await Occurrence.find({ taskId: { $in: tasks.map((t) => t._id) }, date: today, status: 'pending' }).lean();
+  const byUser = {};
+  for (const o of rows) (byUser[o.userId] ||= []).push(o);
+
+  for (const [userId, due] of Object.entries(byUser)) {
+    const name = config.memberName(userId);
+    if (due.length === 1) {
+      const [o] = due;
       const progress = o.target > 1 ? ` (${o.progress}/${o.target}${o.unit ? ` ${o.unit}` : ''})` : '';
-      const text = `⏰ Time for: ${o.taskName}${progress}\n\nHey ${config.memberName(o.userId)}, did you do it?`;
-      await bot.sendMessage(config.telegram.groupChatId, text, { reply_markup: answerKeyboard(o) });
+      await send(config.telegram.groupChatId, `⏰ Time for: ${o.taskName}${progress}\n\nHey ${name}, did you do it?`, { reply_markup: answerKeyboard(o) });
+    } else {
+      await send(config.telegram.groupChatId, `⏰ <b>${esc(name)}, ${due.length} things are due now</b>\nTap each one you've done.`, {
+        parse_mode: 'HTML', reply_markup: { inline_keyboard: due.map((o) => [checklistButton(o)]) },
+      });
+    }
+  }
+}
+
+// Morning and evening checklists, once a day each. Tracked in the database so
+// a restart neither repeats them nor (for the morning one) skips them: if the
+// server was down at the morning time it is sent as soon as it is back.
+async function sendDigests(now) {
+  const { time } = localParts(now);
+  const today = todayKey(now);
+  const { morning, evening } = config.rules.digest;
+  const plan = [];
+  if (time >= morning && time < evening) plan.push('morning');
+  if (time >= evening) plan.push('evening');
+
+  for (const kind of plan) {
+    const key = `digest:${kind}:${today}`;
+    if (await occurrences.getMeta(key)) continue;
+    await occurrences.setMeta(key, now.toISOString()); // first, so a failure never repeats it every minute
+
+    for (const userId of config.memberIds()) {
+      const items = await checklistItems(userId, today);
+      const pending = items.filter((o) => o.status === 'pending').length;
+      const name = config.memberName(userId);
+      if (!items.length) continue;
+      if (kind === 'morning') {
+        await sendChecklist(config.telegram.groupChatId, userId, today, `☀️ Good morning ${name} — ${items.length} task${items.length === 1 ? '' : 's'} today`);
+      } else if (pending > 0) {
+        await sendChecklist(config.telegram.groupChatId, userId, today, `🌙 ${name}, ${pending} still open — tick them before 0${config.rules.closeHour}:00`);
+      } else {
+        await send(config.telegram.groupChatId, `🌙 ${name} finished everything today. 🎉`);
+      }
     }
   }
 }
@@ -1301,12 +1477,16 @@ async function announceClosed(closed) {
   for (const [date, people] of Object.entries(byDay)) {
     let message = `🌅 *${date} is closed*\n━━━━━━━━━━━━━━━━\n`;
     for (const [userId, items] of Object.entries(people)) {
-      const lost = items.reduce((sum, o) => sum + o.penalty, 0);
-      message += `\n*${config.memberName(userId)}* \`-${lost}\` XP\n`;
-      message += items.map((o) => `  ${STATUS_ICON[o.status]} ${o.taskName} \`-${o.penalty}\``).join('\n') + '\n';
+      const day = await checklistItems(userId, date);
+      const done = day.filter((o) => o.status === 'done').length;
+      const total = day.filter((o) => o.status !== 'excused').length;
+      message += `\n*${config.memberName(userId)}* — ${done}/${total} done\n`;
+      const shown = items.slice(0, 8);
+      message += shown.map((o) => `  ${STATUS_ICON[o.status]} ${o.taskName}`).join('\n') + '\n';
+      if (items.length > shown.length) message += `  _…and ${items.length - shown.length} more_\n`;
     }
-    message += `\n_${STATUS_ICON.ignored} ignored = -${config.rules.penalty.ignored}, ${STATUS_ICON.missed} short of target = -${config.rules.penalty.missed}_`;
-    await bot.sendMessage(config.telegram.groupChatId, message, { parse_mode: 'Markdown' });
+    message += `\n_${STATUS_ICON.ignored} never ticked · ${STATUS_ICON.missed} said no or short of target_`;
+    await send(config.telegram.groupChatId, message, { parse_mode: 'Markdown' });
   }
 }
 
@@ -1326,20 +1506,32 @@ cron.schedule('* * * * *', async () => {
     if (closed.length) await announceClosed(closed);
 
     for (const result of await occurrences.settleWeeks(now)) {
-      await bot.sendMessage(config.telegram.groupChatId, weekReportMessage(result), { parse_mode: 'Markdown' });
+      await send(config.telegram.groupChatId, weekReportMessage(result), { parse_mode: 'Markdown' });
     }
 
     await sendReminders(now);
+    await sendDigests(now);
   } catch (error) {
-    console.error('Scheduler tick failed:', error);
+    console.error(`Scheduler tick failed: ${errorText(error)}`);
   } finally {
     ticking = false;
   }
 }, { timezone: TZ });
 
-// Handle errors
+// Polling errors (Telegram 502s, network blips) are routine and the library
+// retries on its own. Log one short line per kind, at most every 10 minutes,
+// instead of the whole request object (which also contains the bot token).
+let lastPollingError = { key: '', at: 0, repeats: 0 };
 bot.on('polling_error', (error) => {
-  console.error('Polling error:', error);
+  const key = `${error.code || 'ERR'} ${error.response?.statusCode || ''}`.trim();
+  const now = Date.now();
+  if (key === lastPollingError.key && now - lastPollingError.at < 10 * 60000) {
+    lastPollingError.repeats++;
+    return;
+  }
+  const repeats = lastPollingError.repeats ? ` (previous error repeated ${lastPollingError.repeats}×)` : '';
+  console.error(`Polling error ${key}: ${errorText(error)}${repeats}`);
+  lastPollingError = { key, at: now, repeats: 0 };
 });
 
 // Export bot for API use

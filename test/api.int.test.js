@@ -82,7 +82,7 @@ test('api', { skip }, async (t) => {
     assert.equal(board.members.length, 2);
     const lily = board.members.find((m) => m.userId === LILY);
     assert.equal(lily.items[0].progress, 1);
-    assert.equal(lily.weeklyXp, 100);
+    assert.equal(lily.weeklyXp, 50, 'half of a 2-step counter');
     assert.equal(lily.excusesLeft, 2);
     assert.ok(Array.isArray(board.feed) && Array.isArray(board.goals) && Array.isArray(board.deadlines));
     assert.equal(board.weekDays.length, 7);

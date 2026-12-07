@@ -5,7 +5,7 @@ const {
   todayKey, addDays, weekKeyOf, isDayOpen, closeInstant, latestClosableDay, localParts, normalizeTime,
 } = require('../utils/time');
 const {
-  assigneesOf, isScheduledOn, closedStatus, penaltyFor, streakFrom, nextState,
+  assigneesOf, isScheduledOn, closedStatus, penaltyFor, streakFrom, scoreFrom, nextState,
 } = require('./schedule');
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -197,6 +197,17 @@ async function closeDay(dateKey, now = new Date()) {
   return pending;
 }
 
+// One-time tasks whose day has closed are finished business: archive them so
+// task lists only show what is still ahead. History (occurrences) stays.
+async function archivePastOneTime(now = new Date()) {
+  const firstOpen = addDays(latestClosableDay(now), 1);
+  const res = await Task.updateMany(
+    { active: true, type: 'one-time', 'schedule.date': { $lt: new Date(`${firstOpen}T00:00:00Z`) } },
+    { $set: { active: false, archivedAt: now } },
+  );
+  return res.modifiedCount || 0;
+}
+
 // Closes every day that is due, catching up after downtime. Returns the
 // occurrences that were closed as missed/ignored, for announcing.
 async function closeDueDays(now = new Date()) {
@@ -211,6 +222,7 @@ async function closeDueDays(now = new Date()) {
   for (; day <= target; day = addDays(day, 1)) {
     closed.push(...await closeDay(day, now));
   }
+  await archivePastOneTime(now);
   if (closed.length) {
     await Promise.all(config.memberIds().map((id) => refreshUserCaches(id, now)));
   }
@@ -219,16 +231,25 @@ async function closeDueDays(now = new Date()) {
 
 // ==================== SCORING ====================
 
-async function weeklyXp(userId, weekKey) {
-  const [occ] = await Occurrence.aggregate([
-    { $match: { userId: String(userId), weekKey } },
-    { $group: { _id: null, total: { $sum: '$penalty' } } },
-  ]);
+// A week's score for one person: { percent, due, done, missed, ignored, excused, pending }.
+// See scoreFrom for the rule. Bonus/penalty adjustments (XpAdjustment) move
+// the percentage directly and are kept for the odd manual correction.
+async function weekScore(userId, weekKey, now = new Date()) {
+  const rows = await Occurrence.find({ userId: String(userId), weekKey })
+    .select('date status progress target').lean();
+  const score = scoreFrom(rows, todayKey(now));
   const [adj] = await XpAdjustment.aggregate([
     { $match: { userId: String(userId), weekKey } },
     { $group: { _id: null, total: { $sum: '$amount' } } },
   ]);
-  return Math.max(0, config.rules.startXp - (occ?.total || 0) - (adj?.total || 0));
+  if (adj?.total) score.percent = Math.max(0, Math.min(config.rules.maxScore, score.percent - adj.total));
+  return score;
+}
+
+// Kept under its old name: every reader (bot, website, older app builds) shows
+// this number against rules.startXp (100), which is now the score's maximum.
+async function weeklyXp(userId, weekKey, now = new Date()) {
+  return (await weekScore(userId, weekKey, now)).percent;
 }
 
 async function excusesLeft(userId, weekKey) {
@@ -270,7 +291,7 @@ async function sharedStreak(now = new Date()) {
 async function refreshUserCaches(userId, now = new Date()) {
   const user = await User.findOne({ telegramId: String(userId) });
   if (!user) return;
-  user.weeklyXp = await weeklyXp(userId, weekKeyOf(todayKey(now)));
+  user.weeklyXp = await weeklyXp(userId, weekKeyOf(todayKey(now)), now);
   user.streaks = new Map(Object.entries(await streaksFor(userId, now)));
   await user.save();
 }
@@ -305,7 +326,9 @@ async function settleWeek(weekKey) {
 
   const scores = [];
   for (const id of ids) {
-    scores.push({ userId: id, name: config.memberName(id), xp: await weeklyXp(id, weekKey) });
+    // Scored as of the week's last day, so every day of it counts.
+    const end = closeInstant(addDays(weekKey, 6));
+    scores.push({ userId: id, name: config.memberName(id), xp: await weeklyXp(id, weekKey, end) });
   }
   const [a, b] = scores;
   const isTie = a.xp === b.xp;
@@ -329,7 +352,7 @@ async function settleWeek(weekKey) {
   return {
     weekKey,
     isTie,
-    bothPerfect: a.xp === config.rules.startXp && b.xp === config.rules.startXp,
+    bothPerfect: a.xp === config.rules.maxScore && b.xp === config.rules.maxScore,
     winner: winner?.name,
     loser: loser?.name,
     winnerXp: Math.max(a.xp, b.xp),
@@ -410,6 +433,8 @@ module.exports = {
   closeDay,
   closeDueDays,
   weeklyXp,
+  weekScore,
+  archivePastOneTime,
   excusesLeft,
   streaksFor,
   sharedStreak,

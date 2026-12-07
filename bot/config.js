@@ -33,8 +33,12 @@ module.exports = {
     port: process.env.PORT || process.env.API_PORT || 3001,
     secret: process.env.API_SECRET,
   },
-  // Penalty-only scoring: weekly XP starts at startXp and only goes down.
+  // The weekly score is the % of the week's tasks so far that you finished
+  // (0-maxScore). startXp is the same 100, kept for older app builds that draw
+  // their bars against it. Penalties are still recorded on each missed task,
+  // for the history, but they no longer drain the score.
   rules: {
+    maxScore: 100,
     startXp: 100,
     penalty: {
       missed: 10,  // answered "No", or a counter task short of its target
@@ -43,7 +47,14 @@ module.exports = {
     excusesPerWeek: 2,
     closeHour: 6,         // a day stays open until 06:00 the next morning
     maxBackfillDays: 14,  // how far back closing catches up after downtime
+    // The bot's daily checklists in the group, one tappable message per person.
+    digest: {
+      morning: process.env.DIGEST_MORNING || '07:30',
+      evening: process.env.DIGEST_EVENING || '21:30',
+    },
   },
+  // Where the website's download page lives, for the bot's /app command.
+  appUrl: process.env.APP_URL || '',
   timezone: {
     name: 'Africa/Addis_Ababa',
     offset: 3, // Ethiopia is UTC+3
