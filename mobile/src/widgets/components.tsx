@@ -1,11 +1,16 @@
 // Home-screen widgets, built from react-native-android-widget primitives.
-// Every widget takes the same data and its own size (in dp) and fits its
-// content to that size, so any combination can share one home screen.
-import { FlexWidget, SvgWidget, TextWidget, type FlexWidgetStyle } from 'react-native-android-widget';
-import type { Palette } from '../lib/theme';
+// The look follows the Reminder app: a soft rounded card, round checkboxes you
+// tap to tick (tap again to untick), a quiet time line under each task, and a
+// + button to add one. Colors, transparency, text size and whether finished
+// tasks stay listed come from the Widgets screen (see prefs.ts / look.ts).
+// Every widget takes the same data and its own size in dp, and fits itself to
+// that size, so any combination can share one home screen.
+import { FlexWidget, ListWidget, OverlapWidget, SvgWidget, TextWidget, type FlexWidgetStyle } from 'react-native-android-widget';
 import type { Board, DaySummary, Member, Occurrence, RangeReport } from '../lib/types';
-import { counterText, myOpenList, shortNumber, statusGlyph } from '../lib/local';
-import { ringSvg, splitCellSvg } from './svg';
+import { counterText, myOpenList, shortNumber } from '../lib/local';
+import type { Color, Look } from './look';
+import type { WidgetPrefs } from './prefs';
+import { checkSvg, clockSvg, flameSvg, plusSvg, refreshSvg, ringSvg, splitCellSvg, type CheckState } from './svg';
 
 export interface WidgetData {
   board: Board | null;
@@ -13,6 +18,8 @@ export interface WidgetData {
   month?: RangeReport | null;
   offline?: boolean;
   loggedOut?: boolean;
+  /** Ticks saved on the phone that the server has not confirmed yet. */
+  syncing?: number;
 }
 
 export interface Size {
@@ -20,47 +27,109 @@ export interface Size {
   height: number;
 }
 
-type P = { data: WidgetData; size: Size; p: Palette };
+type P = { data: WidgetData; size: Size; look: Look; prefs: WidgetPrefs };
 
-const ROW = 40;
-const PAD = 12;
-const RADIUS = 24;
-const PANEL_RADIUS = 12;
+const PAD = 14;
+const RADIUS = 26;
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const ADD_TASK_URI = 'lizen://task/new';
+
+// ---------- helpers ----------
 
 const membersOf = (data: WidgetData) => {
   const members = data.board?.members ?? [];
   const meIndex = Math.max(0, members.findIndex((m) => m.userId === data.meId));
   return {
     members,
+    meIndex,
     me: members[meIndex] as Member | undefined,
     partner: members[1 - meIndex] as Member | undefined,
-    colorOf: (userId: string, p: Palette) => (members.findIndex((m) => m.userId === userId) === 0 ? p.zen : p.lily),
   };
 };
 
-// ---------- shared pieces ----------
+const colorOf = (data: WidgetData, userId: string | undefined, look: Look) =>
+  (userId && userId === data.meId ? look.accent : look.partner);
 
-// The card is frosted glass over the wallpaper. Android RemoteViews cannot blur
-// what is behind a widget, so the whole effect comes from translucency (a
-// white or near-black gradient that lets the wallpaper through), a 1px
-// translucent white edge, and the more opaque `glassPanel` rows layered inside.
-// The gradient and the border sit on two nested views because the library
-// draws a backgroundGradient as its own drawable, replacing any border set on
-// the same view.
-function Shell({ p, children, clickAction = 'OPEN_APP' }: { p: Palette; children: any; clickAction?: string }) {
+const nowHHMM = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+const dateLabel = (dateKey: string) => {
+  const d = new Date(`${dateKey}T00:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+};
+
+const checkState = (o: Occurrence): CheckState => {
+  if (o.status === 'done') return 'done';
+  if (o.status === 'missed' || o.status === 'ignored') return 'missed';
+  if (o.status === 'excused') return 'excused';
+  if (o.target > 1 && o.progress > 0) return 'partial';
+  return 'todo';
+};
+
+const isOverdue = (o: Occurrence, today: string) =>
+  o.status === 'pending' && (o.date < today || (!!o.time && o.date === today && o.time < nowHHMM()));
+
+// Open items first (yesterday's, then by time), then the finished ones.
+const sortForList = (list: Occurrence[]) => [...list].sort((a, b) => {
+  const open = Number(a.status !== 'pending') - Number(b.status !== 'pending');
+  if (open) return open;
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  return (a.time ?? '99:99').localeCompare(b.time ?? '99:99');
+});
+
+const visible = (list: Occurrence[], prefs: WidgetPrefs) =>
+  (prefs.showCompleted ? list : list.filter((o) => o.status === 'pending' || o.status === 'missed' || o.status === 'ignored'));
+
+const nextUp = (data: WidgetData) => {
+  if (!data.board || !data.meId) return { next: undefined, left: 0 };
+  const open = sortForList(myOpenList(data.board, data.meId)).filter((o) => o.status === 'pending');
+  return { next: open[0], left: open.length };
+};
+
+// ---------- building blocks ----------
+
+function Label({ text, look, size = 15, color, weight = '400', lines = 1, flex, align }: {
+  text: string; look: Look; size?: number; color?: Color; weight?: '400' | '500' | '600' | '700' | '800';
+  lines?: number; flex?: number; align?: 'left' | 'center' | 'right';
+}) {
+  return (
+    <TextWidget
+      text={text}
+      maxLines={lines}
+      truncate="END"
+      allowFontScaling={false}
+      style={{
+        fontSize: Math.round(size * look.scale * 10) / 10,
+        color: color ?? look.text,
+        fontWeight: weight,
+        ...(flex ? { flex } : {}),
+        ...(align ? { textAlign: align } : {}),
+        ...(look.shadow ? { textShadowColor: 'rgba(0, 0, 0, 0.45)', textShadowRadius: 3, textShadowOffset: { width: 0, height: 1 } } : {}),
+      }}
+    />
+  );
+}
+
+// The card. The gradient and the border sit on two nested views because the
+// library draws a backgroundGradient as its own drawable, replacing any
+// border set on the same view.
+function Card({ look, children, clickAction = 'OPEN_APP', style }: { look: Look; children: any; clickAction?: string; style?: FlexWidgetStyle }) {
   return (
     <FlexWidget
       clickAction={clickAction}
       style={{
         height: 'match_parent', width: 'match_parent', borderRadius: RADIUS,
-        backgroundGradient: { from: p.glassFrom, to: p.glassTo, orientation: 'TL_BR' },
+        backgroundGradient: { from: look.bgFrom, to: look.bgTo, orientation: 'TL_BR' },
       }}
     >
       <FlexWidget
         style={{
           height: 'match_parent', width: 'match_parent', borderRadius: RADIUS,
-          borderWidth: 1, borderColor: p.widgetBorder, padding: PAD - 1, flexDirection: 'column',
+          borderWidth: 1, borderColor: look.border, padding: PAD - 1, flexDirection: 'column', ...style,
         }}
       >
         {children}
@@ -69,153 +138,171 @@ function Shell({ p, children, clickAction = 'OPEN_APP' }: { p: Palette; children
   );
 }
 
-// A layered pane of glass inside the card: checklist rows, the goal line.
-function Panel({ p, children, style }: { p: Palette; children: any; style?: FlexWidgetStyle }) {
+function Notice({ look, title, body, clickAction = 'OPEN_APP' }: { look: Look; title: string; body?: string; clickAction?: string }) {
   return (
-    <FlexWidget style={{ backgroundColor: p.glassPanel, borderRadius: PANEL_RADIUS, ...style }}>
-      {children}
+    <Card look={look} clickAction={clickAction} style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <Label look={look} text={title} weight="700" size={16} align="center" />
+      {body ? <Label look={look} text={body} color={look.sub} size={13} lines={2} align="center" /> : null}
+    </Card>
+  );
+}
+
+function Bar({ fraction, color, track, width, height = 6 }: { fraction: number; color: Color; track: Color; width: number; height?: number }) {
+  const w = Math.max(4, Math.round(width));
+  const filled = Math.round(Math.max(0, Math.min(1, fraction)) * w);
+  return (
+    <FlexWidget style={{ width: w, height, backgroundColor: track, borderRadius: height / 2, flexDirection: 'row' }}>
+      {filled > 0 ? <FlexWidget style={{ width: Math.max(height, filled), height, backgroundColor: color, borderRadius: height / 2 }} /> : null}
     </FlexWidget>
   );
 }
 
-function Text({ text, p, size = 18, color, bold, maxLines = 1, flex }: {
-  text: string; p: Palette; size?: number; color?: `#${string}`; bold?: boolean; maxLines?: number; flex?: number;
+function Chip({ look, text, color, bg }: { look: Look; text: string; color?: Color; bg?: Color }) {
+  return (
+    <FlexWidget style={{ backgroundColor: bg ?? look.accentSoft, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 3 }}>
+      <Label look={look} text={text} size={12.5} weight="700" color={color ?? look.accent} />
+    </FlexWidget>
+  );
+}
+
+function IconButton({ svg, size, clickAction, clickActionData, marginLeft = 6 }: {
+  svg: string; size: number; clickAction: string; clickActionData?: Record<string, unknown>; marginLeft?: number;
 }) {
+  // A slightly larger invisible box around the icon makes it easy to hit.
+  const box = size + 10;
   return (
-    <TextWidget
-      text={text}
-      maxLines={maxLines}
-      truncate="END"
-      style={{ fontSize: size, color: color ?? p.text, fontWeight: bold ? '700' : '400', ...(flex ? { flex } : {}) }}
-    />
-  );
-}
-
-function Notice({ p, text }: { p: Palette; text: string }) {
-  return (
-    <Shell p={p}>
-      <FlexWidget style={{ flex: 1, width: 'match_parent', justifyContent: 'center', alignItems: 'center' }}>
-        <Text p={p} text={text} color={p.glassMuted} maxLines={2} />
-      </FlexWidget>
-    </Shell>
-  );
-}
-
-// A horizontal bar of `fraction` filled, drawn at a fixed dp width.
-function Bar({ fraction, color, p, width, height = 14 }: { fraction: number; color: `#${string}`; p: Palette; width: number; height?: number }) {
-  const filled = Math.round(Math.max(0, Math.min(1, fraction)) * width);
-  return (
-    <FlexWidget style={{ width, height, backgroundColor: p.glassPanel, borderRadius: height / 2, flexDirection: 'row' }}>
-      {filled > 0 ? <FlexWidget style={{ width: filled, height, backgroundColor: color, borderRadius: height / 2 }} /> : null}
+    <FlexWidget
+      clickAction={clickAction}
+      clickActionData={clickActionData}
+      style={{ width: box, height: box, marginLeft, justifyContent: 'center', alignItems: 'center' }}
+    >
+      <SvgWidget svg={svg} style={{ width: size, height: size }} />
     </FlexWidget>
   );
 }
 
-function Header({ p, title, right, offline }: { p: Palette; title: string; right?: string; offline?: boolean }) {
+function Header({ look, title, subtitle, right, add, refresh = true }: {
+  look: Look; title: string; subtitle?: string; right?: any; add?: boolean; refresh?: boolean;
+}) {
+  const icon = Math.round(26 * look.scale);
   return (
-    <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-      <FlexWidget style={{ flex: 1, marginRight: 8 }}>
-        <Text p={p} text={title} bold size={20} />
+    <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center' }}>
+      <FlexWidget style={{ flex: 1, flexDirection: 'column' }}>
+        <Label look={look} text={title} weight="800" size={18} />
+        {subtitle ? <Label look={look} text={subtitle} size={12.5} color={look.sub} /> : null}
       </FlexWidget>
-      {offline ? <Text p={p} text="offline · " size={15} color={p.warn} /> : null}
-      {right ? <Text p={p} text={right} size={17} color={p.glassMuted} /> : null}
-      <TextWidget text="  ↻" clickAction="REFRESH" style={{ fontSize: 20, color: p.glassMuted }} />
+      {right}
+      {refresh ? <IconButton svg={refreshSvg(look.sub, Math.round(18 * look.scale))} size={Math.round(18 * look.scale)} clickAction="REFRESH" /> : null}
+      {add ? <IconButton svg={plusSvg(look.onAccent, look.accent, icon)} size={icon} clickAction="OPEN_URI" clickActionData={{ uri: ADD_TASK_URI }} marginLeft={2} /> : null}
     </FlexWidget>
   );
 }
 
-function DuelRows({ data, p, width, compact }: { data: WidgetData; p: Palette; width: number; compact: boolean }) {
-  const { members, colorOf } = membersOf(data);
-  const start = data.board?.rules.startXp ?? 100;
-  if (compact) {
-    const half = (width - 8) / 2;
-    return (
-      <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center' }}>
-        {members.map((m, i) => (
-          <FlexWidget key={m.userId} style={{ width: half, flexDirection: 'column', marginLeft: i ? 8 : 0 }}>
-            <FlexWidget style={{ flexDirection: 'row', width: 'match_parent' }}>
-              <Text p={p} text={m.name} bold color={colorOf(m.userId, p)} flex={1} size={17} />
-              <Text p={p} text={`♥ ${m.weeklyXp}`} bold size={17} />
-            </FlexWidget>
-            <Bar fraction={m.weeklyXp / start} color={colorOf(m.userId, p)} p={p} width={half} />
+const rowHeight = (look: Look) => Math.round(48 * look.scale);
+
+// One task: round checkbox, name, and a small time line. Your own rows tick
+// on tap (counters go +1; a finished one unticks); your partner's open the app.
+function TaskRow({ o, look, mine, today, color, divider }: {
+  o: Occurrence; look: Look; mine: boolean; today: string; color: Color; divider: boolean;
+}) {
+  const h = rowHeight(look);
+  const box = Math.round(22 * look.scale);
+  const state = checkState(o);
+  const resolved = o.status !== 'pending';
+  const overdue = isOverdue(o, today);
+  const counter = counterText(o);
+  const when = o.date < today ? 'Yesterday' : o.time ?? '';
+  const meta = [when, counter && `${counter}${o.unit ? ` ${o.unit}` : ''}`].filter(Boolean).join(' · ');
+  const metaColor = overdue ? look.danger : look.sub;
+  const tick = mine && o.status !== 'void';
+  const click = tick ? 'TOGGLE' : 'OPEN_APP';
+  const clickData = { taskId: o.taskId, date: o.date };
+  const checkColor = state === 'missed' ? look.danger : state === 'todo' ? (look.dark ? '#8C8A86' : '#A5A39F') : color;
+  return (
+    <FlexWidget
+      clickAction={click}
+      clickActionData={clickData}
+      style={{
+        width: 'match_parent', height: h, flexDirection: 'row', alignItems: 'center',
+        ...(divider ? { borderBottomWidth: 1, borderBottomColor: look.faint } : {}),
+      }}
+    >
+      <FlexWidget clickAction={click} clickActionData={clickData} style={{ width: box + 14, height: h, justifyContent: 'center' }}>
+        <SvgWidget
+          svg={checkSvg(state, String(checkColor), String(look.track), look.onAccent, box, o.target > 1 ? o.progress / o.target : 0)}
+          style={{ width: box, height: box }}
+        />
+      </FlexWidget>
+      <FlexWidget style={{ flex: 1, flexDirection: 'column', justifyContent: 'center' }}>
+        <Label look={look} text={o.taskName} size={15} weight={resolved ? '400' : '500'} color={resolved ? look.sub : look.text} />
+        {meta ? (
+          <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', marginTop: 1 }}>
+            {o.time && o.date === today ? <SvgWidget svg={clockSvg(String(metaColor), 11)} style={{ width: 11, height: 11, marginRight: 4 }} /> : null}
+            <Label look={look} text={overdue && o.date === today ? `${meta} · overdue` : meta} size={12} color={metaColor} />
           </FlexWidget>
-        ))}
+        ) : null}
+      </FlexWidget>
+    </FlexWidget>
+  );
+}
+
+// A scrolling checklist (the Reminder-style list).
+function TaskList({ list, look, mine, today, color, height, emptyTitle, emptyBody }: {
+  list: Occurrence[]; look: Look; mine: boolean; today: string; color: Color; height: number; emptyTitle: string; emptyBody?: string;
+}) {
+  if (list.length === 0) {
+    return (
+      <FlexWidget style={{ width: 'match_parent', height, justifyContent: 'center', alignItems: 'center', flexDirection: 'column' }}>
+        <Label look={look} text={emptyTitle} weight="700" size={15} align="center" />
+        {emptyBody ? <Label look={look} text={emptyBody} size={12.5} color={look.sub} align="center" lines={2} /> : null}
       </FlexWidget>
     );
   }
-  const barWidth = Math.max(40, width - 210);
   return (
-    <FlexWidget style={{ width: 'match_parent', flexDirection: 'column' }}>
-      {members.map((m) => (
-        <FlexWidget key={m.userId} style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', height: ROW }}>
-          <FlexWidget style={{ width: 80 }}>
-            <Text p={p} text={m.name} bold color={colorOf(m.userId, p)} size={18} />
-          </FlexWidget>
-          <Bar fraction={m.weeklyXp / start} color={colorOf(m.userId, p)} p={p} width={barWidth} height={16} />
-          <FlexWidget style={{ width: 120, alignItems: 'flex-end' }}>
-            <Text p={p} text={`♥ ${m.weeklyXp} · L${m.level}`} size={17} />
-          </FlexWidget>
-        </FlexWidget>
+    <ListWidget style={{ width: 'match_parent', height }}>
+      {list.map((o, i) => (
+        <TaskRow key={o._id} o={o} look={look} mine={mine} today={today} color={color} divider={i < list.length - 1} />
       ))}
-    </FlexWidget>
+    </ListWidget>
   );
 }
 
-function ItemRow({ o, p, clickable, color }: { o: Occurrence; p: Palette; clickable: boolean; color: `#${string}` }) {
-  const done = o.status === 'done';
-  const failed = o.status === 'missed' || o.status === 'ignored';
-  const glyphColor = done ? color : failed ? p.danger : p.glassMuted;
-  const meta = [counterText(o), o.time].filter(Boolean).join(' · ');
-  // Each row keeps its ROW height (the widgets count rows from it); the glass
-  // pane sits inside with a 2dp breathing gap above and below.
-  return (
-    <FlexWidget
-      clickAction={clickable && o.status === 'pending' ? 'TOGGLE' : 'OPEN_APP'}
-      clickActionData={{ taskId: o.taskId, date: o.date }}
-      style={{ width: 'match_parent', height: ROW, paddingVertical: 2 }}
-    >
-      <Panel p={p} style={{ width: 'match_parent', height: 'match_parent', paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}>
-        <FlexWidget style={{ width: 28 }}>
-          <Text p={p} text={statusGlyph(o)} bold color={glyphColor} size={20} />
-        </FlexWidget>
-        <Text p={p} text={o.taskName} flex={1} size={18} color={done || failed ? p.glassMuted : p.text} />
-        {meta ? <Text p={p} text={` ${meta}`} size={15} color={p.glassMuted} /> : null}
-        {clickable && o.status === 'pending' ? (
-          // A clear tap target: ✓ ticks it, +1 counts one more for counter tasks.
-          <FlexWidget
-            clickAction="TOGGLE"
-            clickActionData={{ taskId: o.taskId, date: o.date }}
-            style={{
-              marginLeft: 8, height: ROW - 10, width: o.target > 1 ? 50 : ROW - 10, borderRadius: (ROW - 10) / 2,
-              backgroundColor: color, justifyContent: 'center', alignItems: 'center',
-            }}
-          >
-            <TextWidget text={o.target > 1 ? '+1' : '✓'} style={{ fontSize: 17, color: '#FFFFFF', fontWeight: '700' }} />
-          </FlexWidget>
-        ) : null}
-      </Panel>
-    </FlexWidget>
-  );
-}
-
-function Checklist({ list, p, rows, clickable, color }: { list: Occurrence[]; p: Palette; rows: number; clickable: boolean; color: `#${string}` }) {
-  if (list.length === 0) return <Text p={p} text="Nothing scheduled" size={17} color={p.glassMuted} />;
-  // Open items first so the rows that fit are the ones still asking something of you.
-  const sorted = [...list].sort((a, b) => Number(a.status !== 'pending') - Number(b.status !== 'pending'));
-  const shown = sorted.slice(0, list.length > rows ? Math.max(0, rows - 1) : rows);
+// A fixed (non-scrolling) list for small spaces inside bigger widgets.
+function ShortList({ list, look, mine, today, color, rows }: {
+  list: Occurrence[]; look: Look; mine: boolean; today: string; color: Color; rows: number;
+}) {
+  if (list.length === 0) return <Label look={look} text="Nothing scheduled" size={13} color={look.sub} />;
+  const shown = list.slice(0, list.length > rows ? Math.max(1, rows - 1) : rows);
   const hidden = list.length - shown.length;
   return (
     <FlexWidget style={{ width: 'match_parent', flexDirection: 'column' }}>
-      {shown.map((o) => <ItemRow key={o._id} o={o} p={p} clickable={clickable} color={color} />)}
-      {hidden > 0 ? <Text p={p} text={`+${hidden} more`} size={15} color={p.glassMuted} /> : null}
+      {shown.map((o, i) => (
+        <TaskRow key={o._id} o={o} look={look} mine={mine} today={today} color={color} divider={i < shown.length - 1 || hidden > 0} />
+      ))}
+      {hidden > 0 ? <Label look={look} text={`+${hidden} more — tap to open`} size={12} color={look.sub} /> : null}
     </FlexWidget>
   );
 }
 
-const stateColor = (d: DaySummary | undefined, userId: string | undefined, p: Palette) =>
-  (d && userId && d.members[userId] ? p.state[d.members[userId].state] : p.state.none);
+// A ring with text in the middle.
+function Ring({ look, fraction, color, size, stroke, center, centerSize = 18, sub }: {
+  look: Look; fraction: number; color: Color; size: number; stroke: number; center: string; centerSize?: number; sub?: string;
+}) {
+  return (
+    <OverlapWidget style={{ width: size, height: size }}>
+      <SvgWidget svg={ringSvg(fraction, String(color), String(look.track), size, stroke)} style={{ width: size, height: size }} />
+      <FlexWidget style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center', flexDirection: 'column' }}>
+        <Label look={look} text={center} weight="800" size={centerSize} align="center" />
+        {sub ? <Label look={look} text={sub} size={10.5} color={look.sub} align="center" /> : null}
+      </FlexWidget>
+    </OverlapWidget>
+  );
+}
 
-function WeekCells({ data, p, cell }: { data: WidgetData; p: Palette; cell: number }) {
+const stateColor = (d: DaySummary | undefined, userId: string | undefined, look: Look) =>
+  (d && userId && d.members[userId] ? look.state[d.members[userId].state] : look.state.none);
+
+function WeekCells({ data, look, cell }: { data: WidgetData; look: Look; cell: number }) {
   const { members } = membersOf(data);
   const [a, b] = members;
   const days = data.board?.weekDays ?? [];
@@ -224,132 +311,351 @@ function WeekCells({ data, p, cell }: { data: WidgetData; p: Palette; cell: numb
       {days.map((d, i) => (
         <FlexWidget key={d.date} style={{ flexDirection: 'column', alignItems: 'center', marginRight: 4 }}>
           <SvgWidget
-            svg={splitCellSvg(stateColor(d, a?.userId, p), stateColor(d, b?.userId, p), cell, d.date === data.board?.today ? p.text : undefined)}
+            svg={splitCellSvg(stateColor(d, a?.userId, look), stateColor(d, b?.userId, look), cell, d.date === data.board?.today ? look.text : undefined)}
             style={{ width: cell, height: cell }}
           />
-          {cell >= 18 ? <Text p={p} text={DAY_LETTERS[i]} size={14} color={p.glassMuted} /> : null}
+          {cell >= 18 ? <Label look={look} text={DAY_LETTERS[i]} size={11} color={look.sub} /> : null}
         </FlexWidget>
       ))}
     </FlexWidget>
   );
 }
 
-function GoalLine({ data, p, width }: { data: WidgetData; p: Palette; width: number }) {
+function GoalLine({ data, look, width }: { data: WidgetData; look: Look; width: number }) {
   const goal = data.board?.goals[0];
   if (!goal) return null;
-  const barWidth = Math.max(20, width - 16);
   return (
-    <Panel p={p} style={{ flexDirection: 'column', width, paddingHorizontal: 8, paddingVertical: 5 }}>
-      <Text p={p} text={`💰 ${shortNumber(goal.current)} / ${shortNumber(goal.target)} ${goal.unit}`} size={17} />
-      <Bar fraction={goal.percent / 100} color={p.good} p={p} width={barWidth} height={10} />
-    </Panel>
+    <FlexWidget style={{ flexDirection: 'column', width }}>
+      <FlexWidget style={{ flexDirection: 'row', width: 'match_parent' }}>
+        <Label look={look} text={`💰 ${goal.name || 'Savings'}`} size={12.5} color={look.sub} flex={1} />
+        <Label look={look} text={`${shortNumber(goal.current)} / ${shortNumber(goal.target)}`} size={12.5} weight="700" />
+      </FlexWidget>
+      <FlexWidget style={{ marginTop: 4 }}>
+        <Bar fraction={goal.percent / 100} color={look.good} track={look.track} width={width} height={6} />
+      </FlexWidget>
+    </FlexWidget>
   );
 }
+
+const statusLine = (data: WidgetData) => {
+  if (data.syncing) return `Saving ${data.syncing} tick${data.syncing === 1 ? '' : 's'}…`;
+  if (data.offline) return 'Offline · showing saved';
+  return '';
+};
 
 // ---------- the widgets ----------
 
-export function DuelWidget({ data, size, p }: P) {
-  if (data.loggedOut) return <Notice p={p} text="Open Lizen to log in" />;
-  if (!data.board) return <Notice p={p} text="Loading…" />;
-  const inner = size.width - PAD * 2;
-  const compact = size.height < 90;
-  const owed = data.board.members.flatMap((m) => m.pendingRewards.map((r) => `${m.name} owes: ${r}`));
+// My today: the Reminder-style checklist. Scrolls when it is longer than the widget.
+export function TodayWidget({ data, size, look, prefs }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board || !data.meId) return <Notice look={look} title="Loading…" />;
+  const { me } = membersOf(data);
+  const today = data.board.today;
+  const all = sortForList(myOpenList(data.board, data.meId));
+  const list = visible(all, prefs);
+  const done = me?.done ?? 0;
+  const total = me?.total ?? 0;
+  const status = statusLine(data);
+  const compact = size.height < 150;
+  const headerH = Math.round((compact ? 30 : 44) * look.scale) + 12;
+  const listH = Math.max(rowHeight(look), size.height - PAD * 2 - headerH);
+  const allDone = total > 0 && done === total;
   return (
-    <Shell p={p}>
-      {compact ? null : <Header p={p} title="Weekly duel" right={`${data.board.daysLeftInWeek}d left`} offline={data.offline} />}
-      <DuelRows data={data} p={p} width={inner} compact={compact} />
-      {!compact && owed.length ? <Text p={p} text={`🚨 ${owed[0]}`} size={15} color={p.danger} /> : null}
-    </Shell>
+    <Card look={look}>
+      <Header
+        look={look}
+        title="Today"
+        subtitle={compact ? undefined : status || dateLabel(today)}
+        add
+        right={<Chip look={look} text={`${done}/${total}`} />}
+      />
+      <FlexWidget style={{ marginTop: 6, marginBottom: 4 }}>
+        <Bar fraction={total ? done / total : 0} color={look.accent} track={look.track} width={size.width - PAD * 2} height={4} />
+      </FlexWidget>
+      <TaskList
+        list={list}
+        look={look}
+        mine
+        today={today}
+        color={look.accent}
+        height={listH}
+        emptyTitle={allDone ? 'All done 🎉' : 'Nothing today'}
+        emptyBody={allDone ? 'Nice work — see you tomorrow' : 'Tap + to add a task'}
+      />
+    </Card>
   );
 }
 
-export function TodayWidget({ data, size, p }: P) {
-  if (data.loggedOut) return <Notice p={p} text="Open Lizen to log in" />;
-  if (!data.board || !data.meId) return <Notice p={p} text="Loading…" />;
-  const { me, colorOf } = membersOf(data);
-  const list = myOpenList(data.board, data.meId);
-  const rows = Math.max(1, Math.floor((size.height - PAD * 2 - 24) / ROW));
-  return (
-    <Shell p={p}>
-      <Header p={p} title={`My today  ${me?.done ?? 0}/${me?.total ?? 0}`} right={`♥ ${me?.weeklyXp ?? ''}`} offline={data.offline} />
-      <Checklist list={list} p={p} rows={rows} clickable color={colorOf(data.meId, p)} />
-    </Shell>
-  );
-}
+// Next up: the one task to do now, with a big Done button.
+export function NextWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board || !data.meId) return <Notice look={look} title="Loading…" />;
+  const { me } = membersOf(data);
+  const { next, left } = nextUp(data);
+  const today = data.board.today;
+  const done = me?.done ?? 0;
+  const total = me?.total ?? 0;
 
-export function PartnerWidget({ data, size, p }: P) {
-  if (data.loggedOut) return <Notice p={p} text="Open Lizen to log in" />;
-  if (!data.board) return <Notice p={p} text="Loading…" />;
-  const { partner, colorOf } = membersOf(data);
-  if (!partner) return <Notice p={p} text="No partner yet" />;
-  const color = colorOf(partner.userId, p);
-  const last = data.board.feed.find((f) => f.userId === partner.userId);
-  const lastText = last ? `${last.status === 'done' ? '✓' : last.status === 'excused' ? '–' : '✗'} ${last.taskName}` : 'Nothing yet today';
-  const ring = Math.min(58, size.height - PAD * 2);
-  const rows = Math.floor((size.height - PAD * 2 - ring - 4) / ROW);
+  if (!next) {
+    const ring = Math.max(48, Math.min(size.height - PAD * 2 - 40, size.width - PAD * 2, 96));
+    return (
+      <Card look={look} style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <Ring look={look} fraction={total ? done / total : 1} color={look.accent} size={ring} stroke={Math.max(6, ring / 10)} center={total ? '🎉' : '☕'} centerSize={ring / 3.2} />
+        <Label look={look} text={total ? 'All done today' : 'Nothing scheduled'} weight="700" size={14} align="center" />
+      </Card>
+    );
+  }
+
+  const counter = next.target > 1;
+  const overdue = isOverdue(next, today);
+  const when = next.date < today ? 'From yesterday' : next.time ? `${next.time}${overdue ? ' · overdue' : ''}` : 'Any time today';
+  const wide = size.width >= 260 && size.height < 150;
+  const btnH = Math.round(38 * look.scale);
+  const button = (
+    <FlexWidget
+      clickAction="TOGGLE"
+      clickActionData={{ taskId: next.taskId, date: next.date }}
+      style={{
+        height: btnH, borderRadius: btnH / 2, backgroundColor: look.accent, flexDirection: 'row',
+        justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, ...(wide ? {} : { width: 'match_parent' }),
+      }}
+    >
+      <Label look={{ ...look, shadow: false }} text={counter ? `+1  ·  ${next.progress}/${next.target}` : '✓  Done'} weight="800" size={15} color={look.onAccent} />
+    </FlexWidget>
+  );
+
+  if (wide) {
+    return (
+      <Card look={look} style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <FlexWidget style={{ flex: 1, flexDirection: 'column', marginRight: 10 }}>
+          <Label look={look} text={`NEXT UP · ${left} left`} size={11.5} weight="800" color={look.accent} />
+          <Label look={look} text={next.taskName} size={17} weight="700" lines={1} />
+          <Label look={look} text={when} size={12.5} color={overdue ? look.danger : look.sub} />
+        </FlexWidget>
+        {button}
+      </Card>
+    );
+  }
+
   return (
-    <Shell p={p}>
+    <Card look={look}>
       <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center' }}>
-        <SvgWidget svg={ringSvg(partner.total ? partner.done / partner.total : 0, color, p.glassPanel, ring, 7)} style={{ width: ring, height: ring }} />
-        <FlexWidget style={{ flex: 1, flexDirection: 'column', marginLeft: 8 }}>
-          <FlexWidget style={{ flexDirection: 'row', width: 'match_parent' }}>
-            <Text p={p} text={`${partner.name} · ${partner.done}/${partner.total}`} bold color={color} flex={1} />
-            <Text p={p} text={`♥ ${partner.weeklyXp}`} size={17} />
-          </FlexWidget>
-          <Text p={p} text={lastText} size={17} color={p.glassMuted} />
+        <Label look={look} text="NEXT UP" size={11.5} weight="800" color={look.accent} flex={1} />
+        <Chip look={look} text={`${left} left`} />
+      </FlexWidget>
+      <FlexWidget clickAction="OPEN_APP" style={{ flex: 1, width: 'match_parent', flexDirection: 'column', justifyContent: 'center' }}>
+        <Label look={look} text={next.taskName} size={18} weight="800" lines={size.height > 170 ? 3 : 2} />
+        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
+          <SvgWidget svg={clockSvg(overdue ? look.danger : look.sub, 12)} style={{ width: 12, height: 12, marginRight: 4 }} />
+          <Label look={look} text={when} size={12.5} color={overdue ? look.danger : look.sub} />
         </FlexWidget>
       </FlexWidget>
-      {rows > 0 ? <Checklist list={partner.items} p={p} rows={rows} clickable={false} color={color} /> : null}
-    </Shell>
+      {button}
+    </Card>
   );
 }
 
-export function WeekWidget({ data, size, p }: P) {
-  if (data.loggedOut) return <Notice p={p} text="Open Lizen to log in" />;
-  if (!data.board) return <Notice p={p} text="Loading…" />;
-  const inner = size.width - PAD * 2;
-  const cell = Math.max(14, Math.min(30, Math.floor((size.height - PAD * 2 - 12) * 0.9), Math.floor((inner * 0.62) / 7) - 4));
-  const goalWidth = Math.max(60, inner - (cell + 4) * 7 - 8);
+// Progress: a big ring with today's share done, plus the week's score.
+export function ProgressWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board || !data.meId) return <Notice look={look} title="Loading…" />;
+  const { me } = membersOf(data);
+  const done = me?.done ?? 0;
+  const total = me?.total ?? 0;
+  const pct = total ? Math.round((100 * done) / total) : 0;
+  const streak = data.board.sharedStreak;
+  const wide = size.width > size.height * 1.6;
+  const ring = Math.max(56, Math.min(wide ? size.height - PAD * 2 : size.height - PAD * 2 - 44 * look.scale, wide ? 140 : size.width - PAD * 2));
+  const stroke = Math.max(7, Math.round(ring / 9));
+  const text = (
+    <FlexWidget style={{ flexDirection: 'column', alignItems: wide ? 'flex-start' : 'center', ...(wide ? { flex: 1, marginLeft: 14 } : { marginTop: 6 }) }}>
+      <Label look={look} text={total ? `${done} of ${total} today` : 'Nothing today'} weight="700" size={15} align={wide ? 'left' : 'center'} />
+      <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Label look={look} text={`Week ${me?.weeklyXp ?? 0}%`} size={12.5} color={look.sub} />
+        {streak > 0 ? <SvgWidget svg={flameSvg(look.warn, 12)} style={{ width: 12, height: 12, marginLeft: 6 }} /> : null}
+        {streak > 0 ? <Label look={look} text={` ${streak}`} size={12.5} color={look.sub} /> : null}
+      </FlexWidget>
+    </FlexWidget>
+  );
   return (
-    <Shell p={p}>
-      <FlexWidget style={{ width: 'match_parent', flex: 1, flexDirection: 'row', alignItems: 'center' }}>
-        <WeekCells data={data} p={p} cell={cell} />
-        <FlexWidget style={{ flex: 1, flexDirection: 'column', marginLeft: 4 }}>
-          <Text p={p} text={`🔥 ${data.board.sharedStreak} together · ${data.board.daysLeftInWeek}d left`} size={15} color={p.glassMuted} />
-          <GoalLine data={data} p={p} width={goalWidth} />
-        </FlexWidget>
-      </FlexWidget>
-    </Shell>
+    <Card look={look} style={{ flexDirection: wide ? 'row' : 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <Ring look={look} fraction={total ? done / total : 0} color={look.accent} size={ring} stroke={stroke} center={`${pct}%`} centerSize={Math.max(15, ring / 4.2)} />
+      {text}
+    </Card>
   );
 }
 
-export function MonthWidget({ data, size, p }: P) {
-  if (data.loggedOut) return <Notice p={p} text="Open Lizen to log in" />;
+// Together: both of you side by side — rings, names, week scores.
+export function TogetherWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board || !data.meId) return <Notice look={look} title="Loading…" />;
+  const { me, partner } = membersOf(data);
+  const people = [me, partner].filter(Boolean) as Member[];
+  const showHeader = size.height >= 150;
+  const ring = Math.max(44, Math.min(size.height - PAD * 2 - (showHeader ? 34 : 0) - 36 * look.scale, (size.width - PAD * 2) / 2 - 70, 110));
+  const horizontal = size.width >= 250;
+  const last = data.board.feed[0];
+  return (
+    <Card look={look}>
+      {showHeader ? (
+        <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+          <Label look={look} text="Today together" weight="800" size={16} flex={1} />
+          {data.board.sharedStreak > 0 ? <SvgWidget svg={flameSvg(look.warn, 14)} style={{ width: 14, height: 14, marginRight: 4 }} /> : null}
+          {data.board.sharedStreak > 0 ? <Label look={look} text={`${data.board.sharedStreak} days`} size={12.5} color={look.sub} /> : null}
+        </FlexWidget>
+      ) : null}
+      <FlexWidget style={{ flex: 1, width: 'match_parent', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' }}>
+        {people.map((m) => {
+          const color = colorOf(data, m.userId, look);
+          return (
+            <FlexWidget key={m.userId} style={{ flexDirection: horizontal ? 'row' : 'column', alignItems: 'center' }}>
+              <Ring look={look} fraction={m.total ? m.done / m.total : 0} color={color} size={ring} stroke={Math.max(6, Math.round(ring / 9))} center={`${m.done}/${m.total}`} centerSize={Math.max(13, ring / 4)} />
+              <FlexWidget style={{ flexDirection: 'column', alignItems: horizontal ? 'flex-start' : 'center', ...(horizontal ? { marginLeft: 10 } : { marginTop: 4 }) }}>
+                <Label look={look} text={m.userId === data.meId ? 'You' : m.name} weight="800" size={15} color={color} />
+                <Label look={look} text={`Week ${m.weeklyXp}%`} size={12.5} color={look.sub} />
+              </FlexWidget>
+            </FlexWidget>
+          );
+        })}
+      </FlexWidget>
+      {showHeader && last ? (
+        <Label look={look} text={`${last.status === 'done' ? '✓' : last.status === 'excused' ? '–' : '✗'} ${last.name}: ${last.taskName}`} size={12} color={look.sub} />
+      ) : null}
+    </Card>
+  );
+}
+
+export function DuelWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board) return <Notice look={look} title="Loading…" />;
+  const { members } = membersOf(data);
+  const inner = size.width - PAD * 2;
+  const compact = size.height < 100;
+  const owed = data.board.members.flatMap((m) => m.pendingRewards.map((r) => `${m.name} owes: ${r}`));
+  const max = data.board.rules.maxScore ?? data.board.rules.startXp ?? 100;
+  const leader = [...members].sort((a, b) => b.weeklyXp - a.weeklyXp)[0];
+  const tie = members.length === 2 && members[0].weeklyXp === members[1].weeklyXp;
+  const barWidth = Math.max(40, inner - 150 * look.scale);
+  return (
+    <Card look={look} style={{ justifyContent: 'center' }}>
+      {compact ? null : (
+        <Header look={look} title="Weekly duel" subtitle={tie ? `Tied · ${data.board.daysLeftInWeek}d left` : `${leader?.name ?? ''} leads · ${data.board.daysLeftInWeek}d left`} />
+      )}
+      <FlexWidget style={{ width: 'match_parent', flexDirection: 'column', ...(compact ? {} : { marginTop: 6 }) }}>
+        {members.map((m, i) => {
+          const color = colorOf(data, m.userId, look);
+          return (
+            <FlexWidget key={m.userId} style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginTop: i ? (compact ? 4 : 8) : 0 }}>
+              <FlexWidget style={{ width: Math.round(70 * look.scale) }}>
+                <Label look={look} text={m.name} weight="800" size={15} color={color} />
+              </FlexWidget>
+              <Bar fraction={m.weeklyXp / max} color={color} track={look.track} width={barWidth} height={compact ? 8 : 10} />
+              <FlexWidget style={{ flex: 1, alignItems: 'flex-end' }}>
+                <Label look={look} text={`${m.weeklyXp}%`} weight="800" size={15} />
+              </FlexWidget>
+            </FlexWidget>
+          );
+        })}
+      </FlexWidget>
+      {!compact && owed.length ? <FlexWidget style={{ marginTop: 6 }}><Label look={look} text={`🚨 ${owed[0]}`} size={12.5} color={look.danger} /></FlexWidget> : null}
+    </Card>
+  );
+}
+
+export function PartnerWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board) return <Notice look={look} title="Loading…" />;
+  const { partner } = membersOf(data);
+  if (!partner) return <Notice look={look} title="No partner yet" />;
+  const color = colorOf(data, partner.userId, look);
+  const last = data.board.feed.find((f) => f.userId === partner.userId);
+  const lastText = last ? `${last.status === 'done' ? '✓' : last.status === 'excused' ? '–' : '✗'} ${last.taskName}` : 'Nothing ticked yet today';
+  const ring = Math.round(Math.min(56, Math.max(40, size.height - PAD * 2)) * Math.min(1.1, look.scale));
+  const listH = size.height - PAD * 2 - ring - 8;
+  return (
+    <Card look={look}>
+      <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center' }}>
+        <Ring look={look} fraction={partner.total ? partner.done / partner.total : 0} color={color} size={ring} stroke={6} center={`${partner.done}/${partner.total}`} centerSize={ring / 4} />
+        <FlexWidget style={{ flex: 1, flexDirection: 'column', marginLeft: 10 }}>
+          <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', alignItems: 'center' }}>
+            <Label look={look} text={partner.name} weight="800" size={16} color={color} flex={1} />
+            <Chip look={look} text={`Week ${partner.weeklyXp}%`} color={color} bg={look.faint} />
+          </FlexWidget>
+          <Label look={look} text={lastText} size={12.5} color={look.sub} />
+        </FlexWidget>
+      </FlexWidget>
+      {listH >= rowHeight(look) ? (
+        <FlexWidget style={{ marginTop: 8 }}>
+          <TaskList list={sortForList(partner.items)} look={look} mine={false} today={data.board.today} color={color} height={listH} emptyTitle="Nothing scheduled" />
+        </FlexWidget>
+      ) : null}
+    </Card>
+  );
+}
+
+export function WeekWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board) return <Notice look={look} title="Loading…" />;
+  const inner = size.width - PAD * 2;
+  const tall = size.height >= 150;
+  const cell = Math.max(14, Math.min(tall ? 34 : 28, Math.floor((size.height - PAD * 2 - (tall ? 70 : 16)) * 0.9), Math.floor((inner * (tall ? 1 : 0.6)) / 7) - 4));
+  const goalWidth = tall ? inner : Math.max(60, inner - (cell + 4) * 7 - 12);
+  const streak = data.board.sharedStreak;
+  const info = (
+    <FlexWidget style={{ flexDirection: 'column', ...(tall ? { width: 'match_parent', marginTop: 8 } : { flex: 1, marginLeft: 8 }) }}>
+      <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+        <SvgWidget svg={flameSvg(streak > 0 ? look.warn : look.sub, 12)} style={{ width: 12, height: 12, marginRight: 4 }} />
+        <Label look={look} text={`${streak} together · ${data.board.daysLeftInWeek}d left`} size={12.5} color={look.sub} />
+      </FlexWidget>
+      <GoalLine data={data} look={look} width={goalWidth} />
+    </FlexWidget>
+  );
+  return (
+    <Card look={look} style={{ justifyContent: 'center' }}>
+      {tall ? <Header look={look} title="This week" subtitle="Each day split between you" /> : null}
+      <FlexWidget style={{ width: 'match_parent', flexDirection: tall ? 'column' : 'row', alignItems: tall ? 'flex-start' : 'center', ...(tall ? { marginTop: 6 } : {}) }}>
+        <WeekCells data={data} look={look} cell={cell} />
+        {info}
+      </FlexWidget>
+    </Card>
+  );
+}
+
+export function MonthWidget({ data, size, look }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
   const month = data.month;
-  if (!month) return <Notice p={p} text="Loading…" />;
+  if (!month) return <Notice look={look} title="Loading…" />;
   const [a, b] = month.members;
   const first = month.days[0]?.date ?? month.today;
   const lead = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday-first grid
   const cells: (DaySummary | null)[] = [...Array(lead).fill(null), ...month.days];
   while (cells.length % 7) cells.push(null);
   const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
-  const gap = 3;
+  const gap = 4;
+  const headerH = Math.round(44 * look.scale);
   const cell = Math.max(10, Math.min(
     Math.floor((size.width - PAD * 2 - gap * 6) / 7),
-    Math.floor((size.height - PAD * 2 - 22 - gap * (weeks.length - 1)) / weeks.length),
+    Math.floor((size.height - PAD * 2 - headerH - 16 - gap * (weeks.length - 1)) / weeks.length),
   ));
-  const title = new Date(`${first}T00:00:00Z`).toLocaleString('en', { month: 'long', timeZone: 'UTC' });
+  const d = new Date(`${first}T00:00:00Z`);
   return (
-    <Shell p={p}>
-      <Header p={p} title={title} right={`${a?.name ?? ''} ◤ ◢ ${b?.name ?? ''}`} offline={data.offline} />
-      <FlexWidget style={{ flexDirection: 'column', width: 'match_parent', alignItems: 'center' }}>
+    <Card look={look}>
+      <Header look={look} title={`${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`} subtitle={`◤ ${a?.name ?? ''}   ◢ ${b?.name ?? ''}`} />
+      <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', justifyContent: 'center', marginTop: 4 }}>
+        {DAY_LETTERS.map((l, i) => (
+          <FlexWidget key={i} style={{ width: cell, marginLeft: i ? gap : 0, alignItems: 'center' }}>
+            <Label look={look} text={l} size={10.5} color={look.sub} />
+          </FlexWidget>
+        ))}
+      </FlexWidget>
+      <FlexWidget style={{ flexDirection: 'column', width: 'match_parent', alignItems: 'center', marginTop: 2 }}>
         {weeks.map((week, wi) => (
           <FlexWidget key={wi} style={{ flexDirection: 'row', marginTop: wi ? gap : 0 }}>
-            {week.map((d, di) => (
+            {week.map((day, di) => (
               <FlexWidget key={di} style={{ width: cell, height: cell, marginLeft: di ? gap : 0 }}>
-                {d ? (
+                {day ? (
                   <SvgWidget
-                    svg={splitCellSvg(stateColor(d, a?.userId, p), stateColor(d, b?.userId, p), cell, d.date === month.today ? p.text : undefined)}
+                    svg={splitCellSvg(stateColor(day, a?.userId, look), stateColor(day, b?.userId, look), cell, day.date === month.today ? look.text : undefined)}
                     style={{ width: cell, height: cell }}
                   />
                 ) : null}
@@ -358,65 +664,100 @@ export function MonthWidget({ data, size, p }: P) {
           </FlexWidget>
         ))}
       </FlexWidget>
-    </Shell>
+    </Card>
   );
 }
 
-// Everything at once: duel, both checklists side by side, the week, savings
-// and the next deadline. Sections drop away gracefully as the widget shrinks.
-export function BoardWidget({ data, size, p }: P) {
-  if (data.loggedOut) return <Notice p={p} text="Open Lizen to log in" />;
-  if (!data.board || !data.meId) return <Notice p={p} text="Loading…" />;
+// Everything at once: the duel, both checklists side by side, the week,
+// savings and the next deadline. Sections drop away as the widget shrinks.
+export function BoardWidget({ data, size, look, prefs }: P) {
+  if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
+  if (!data.board || !data.meId) return <Notice look={look} title="Loading…" />;
   const board = data.board;
-  const { me, partner, colorOf } = membersOf(data);
+  const { me, partner, members } = membersOf(data);
   const inner = size.width - PAD * 2;
-  const col = (inner - 10) / 2;
-  const showWeek = size.height >= 300;
-  const showFooter = size.height >= 400;
-  const fixed = 36 + 2 * ROW + (showWeek ? 54 : 0) + (showFooter ? 56 : 0) + 30;
-  const rows = Math.max(1, Math.floor((size.height - PAD * 2 - fixed) / ROW));
+  const col = (inner - 12) / 2;
+  const showWeek = size.height >= 320;
+  const showFooter = size.height >= 420;
+  const max = board.rules.maxScore ?? board.rules.startXp ?? 100;
+  const fixed = 54 * look.scale + 50 + 26 + (showWeek ? 56 : 0) + (showFooter ? 52 : 0);
+  const rows = Math.max(1, Math.floor((size.height - PAD * 2 - fixed) / rowHeight(look)));
   const next = board.deadlines[0];
+  const status = statusLine(data);
+  const mine = visible(sortForList(myOpenList(board, data.meId)), prefs);
+  const theirs = visible(sortForList(partner?.items ?? []), prefs);
   return (
-    <Shell p={p}>
-      <Header p={p} title={`Lizen · ${board.today.slice(5).replace('-', '/')}`} right={`${board.daysLeftInWeek} days left`} offline={data.offline} />
-      <DuelRows data={data} p={p} width={inner} compact={false} />
-      <FlexWidget style={{ width: 'match_parent', flex: 1, flexDirection: 'row', marginTop: 6 }}>
+    <Card look={look}>
+      <Header look={look} title="Lizen" subtitle={status || `${dateLabel(board.today)} · ${board.daysLeftInWeek}d left in the week`} add />
+      <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', marginTop: 8 }}>
+        {members.map((m, i) => {
+          const color = colorOf(data, m.userId, look);
+          return (
+            <FlexWidget key={m.userId} style={{ width: col, flexDirection: 'column', marginLeft: i ? 12 : 0 }}>
+              <FlexWidget style={{ flexDirection: 'row', width: 'match_parent' }}>
+                <Label look={look} text={m.userId === data.meId ? 'You' : m.name} weight="800" size={14} color={color} flex={1} />
+                <Label look={look} text={`${m.weeklyXp}%`} weight="800" size={14} />
+              </FlexWidget>
+              <FlexWidget style={{ marginTop: 4 }}><Bar fraction={m.weeklyXp / max} color={color} track={look.track} width={col} height={6} /></FlexWidget>
+            </FlexWidget>
+          );
+        })}
+      </FlexWidget>
+      <FlexWidget style={{ width: 'match_parent', flex: 1, flexDirection: 'row', marginTop: 10 }}>
         <FlexWidget style={{ width: col, flexDirection: 'column' }}>
-          <Text p={p} text={`${me?.name} · ${me?.done}/${me?.total}`} bold size={17} color={colorOf(data.meId, p)} />
-          <Checklist list={myOpenList(board, data.meId)} p={p} rows={rows} clickable color={colorOf(data.meId, p)} />
+          <Label look={look} text={`Today · ${me?.done ?? 0}/${me?.total ?? 0}`} weight="700" size={12.5} color={look.sub} />
+          <ShortList list={mine} look={look} mine today={board.today} color={look.accent} rows={rows} />
         </FlexWidget>
-        <FlexWidget style={{ width: col, flexDirection: 'column', marginLeft: 10 }}>
-          <Text p={p} text={`${partner?.name ?? ''} · ${partner?.done ?? 0}/${partner?.total ?? 0}`} bold size={17} color={partner ? colorOf(partner.userId, p) : p.glassMuted} />
-          <Checklist list={partner?.items ?? []} p={p} rows={rows} clickable={false} color={partner ? colorOf(partner.userId, p) : p.glassMuted} />
+        <FlexWidget style={{ width: col, flexDirection: 'column', marginLeft: 12 }}>
+          <Label look={look} text={`${partner?.name ?? ''} · ${partner?.done ?? 0}/${partner?.total ?? 0}`} weight="700" size={12.5} color={look.sub} />
+          <ShortList list={theirs} look={look} mine={false} today={board.today} color={look.partner} rows={rows} />
         </FlexWidget>
       </FlexWidget>
       {showWeek ? (
-        <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-          <WeekCells data={data} p={p} cell={30} />
-          <FlexWidget style={{ flex: 1, alignItems: 'flex-end' }}>
-            <Text p={p} text={`🔥 ${board.sharedStreak} together`} size={15} color={p.glassMuted} />
+        <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+          <WeekCells data={data} look={look} cell={28} />
+          <FlexWidget style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' }}>
+            <SvgWidget svg={flameSvg(board.sharedStreak > 0 ? look.warn : look.sub, 12)} style={{ width: 12, height: 12, marginRight: 4 }} />
+            <Label look={look} text={`${board.sharedStreak} together`} size={12.5} color={look.sub} />
           </FlexWidget>
         </FlexWidget>
       ) : null}
       {showFooter ? (
-        <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-          <GoalLine data={data} p={p} width={col} />
-          <FlexWidget style={{ width: col, marginLeft: 10, alignItems: 'flex-end' }}>
-            <Text p={p} text={next ? `📅 ${next.name} · ${next.daysLeft === 0 ? 'today' : `${next.daysLeft}d`}` : 'No deadlines soon'} size={17} color={next && next.daysLeft <= 2 ? p.danger : p.glassMuted} />
+        <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+          <GoalLine data={data} look={look} width={col} />
+          <FlexWidget style={{ width: col, marginLeft: 12, alignItems: 'flex-end' }}>
+            <Label look={look} text={next ? `📅 ${next.name} · ${next.daysLeft === 0 ? 'today' : `${next.daysLeft}d`}` : 'No deadlines soon'} size={12.5} color={next && next.daysLeft <= 2 ? look.danger : look.sub} />
           </FlexWidget>
         </FlexWidget>
       ) : null}
-    </Shell>
+    </Card>
   );
 }
 
 export const WIDGETS = {
+  Today: TodayWidget,
+  Next: NextWidget,
+  Progress: ProgressWidget,
+  Together: TogetherWidget,
   Board: BoardWidget,
   Duel: DuelWidget,
-  Today: TodayWidget,
   Partner: PartnerWidget,
   Week: WeekWidget,
   Month: MonthWidget,
 } as const;
 
 export type WidgetName = keyof typeof WIDGETS;
+
+// Names, descriptions and sizes, shared by the Widgets screen (previews and
+// "add to home screen") and kept in step with app.json.
+export const WIDGET_INFO: Record<WidgetName, { label: string; description: string; width: number; height: number }> = {
+  Today: { label: 'My today', description: 'Your checklist — tap a circle to tick it', width: 320, height: 250 },
+  Next: { label: 'Next up', description: 'The one thing to do now, with a big Done button', width: 160, height: 160 },
+  Progress: { label: 'Progress', description: "Today's ring and this week's score", width: 160, height: 160 },
+  Together: { label: 'Together', description: 'Both of your days side by side', width: 320, height: 130 },
+  Board: { label: 'Everything', description: 'Scores, both checklists, the week and savings', width: 320, height: 440 },
+  Duel: { label: 'Weekly duel', description: "Both weekly scores and who's ahead", width: 320, height: 120 },
+  Partner: { label: 'Partner', description: "Your partner's day and what they just did", width: 320, height: 200 },
+  Week: { label: 'Week', description: 'This week for both of you, plus savings', width: 320, height: 110 },
+  Month: { label: 'Month', description: 'The month, each day split between you', width: 320, height: 280 },
+};

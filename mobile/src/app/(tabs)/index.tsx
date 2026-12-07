@@ -2,11 +2,12 @@
 // days side by side, the week, then savings / next deadline / latest activity.
 // Tap your own task to mark it (counters +1); long-press for No, Excuse, Undo.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DuelCard, GoalCard, ItemSheet, MemberColumn, WeekStrip } from '../../components/board';
 import { Avatar, Card, Confetti, FadeIn, T } from '../../components/ui';
 import { contribute, tapAction } from '../../lib/api';
+import { downloadPageUrl, useUpdateCheck } from '../../lib/updates';
 import { useStore } from '../../lib/store';
 import { memberColor, type as size, usePalette } from '../../lib/theme';
 import type { Occurrence } from '../../lib/types';
@@ -20,7 +21,8 @@ const greeting = (time: string) => {
 
 export default function BoardScreen() {
   const p = usePalette();
-  const { board, session, me, error, refreshing, refresh, act } = useStore();
+  const { board, session, me, error, refreshing, syncing, refresh, act } = useStore();
+  const update = useUpdateCheck();
   const [sheet, setSheet] = useState<Occurrence | null>(null);
   const [burst, setBurst] = useState(0);
 
@@ -58,9 +60,16 @@ export default function BoardScreen() {
             <T size={size.sm} muted>{board.today.slice(5).replace('-', '/')} · {board.daysLeftInWeek}d left</T>
             {refreshing
               ? <ActivityIndicator size="small" color={p.muted} />
-              : <T size={size.sm} color={error ? p.warn : p.muted}>{error ? 'offline ↻' : '↻'}</T>}
+              : <T size={size.sm} color={error ? p.warn : p.muted}>{syncing ? `saving ${syncing}… ↻` : error ? 'offline ↻' : '↻'}</T>}
           </View>
         </Pressable>
+
+        {update.available && update.release ? (
+          <Pressable onPress={() => Linking.openURL(downloadPageUrl())} style={[styles.update, { backgroundColor: p.good }]}>
+            <T size={size.sm} bold color="#fff">⬆️ Update available — v{update.release.version}</T>
+            <T size={size.sm} bold color="#fff">Get it ›</T>
+          </Pressable>
+        ) : null}
 
         <FadeIn><DuelCard board={board} /></FadeIn>
 
@@ -125,4 +134,5 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 4, paddingBottom: 2 },
   row: { flexDirection: 'row', gap: 10 },
   feedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  update: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
 });

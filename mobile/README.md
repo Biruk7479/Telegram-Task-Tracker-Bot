@@ -1,8 +1,8 @@
 # Lizen — Android app and widgets
 
 The mobile companion to the task tracker: one Board screen with everything on
-it, a split-day calendar, task management, the weekly duel, and six home-screen
-widgets. It talks to the same API as the bot and the website (`bot/api/server.js`).
+it, a split-day calendar, task management, the weekly duel, and nine home-screen
+widgets you can tick tasks from. It talks to the same API as the bot and the website (`bot/api/server.js`).
 
 ## Screens
 
@@ -11,27 +11,30 @@ widgets. It talks to the same API as the bot and the website (`bot/api/server.js
 | **Board** | Everything at once, no scrolling: the duel, both of your days side by side, this week, savings, the next deadline and the latest activity. Tap your task to mark it (counters go +1); long-press for *Not done*, *Excuse*, *Undo*. |
 | **Calendar** | The month, each day split diagonally between you; tap a day for both lists. |
 | **Tasks** | Every task grouped as Shared / Zen / Lily, with areas from the notebook structure. |
-| **Week** | Scores, every penalty this week, excuses left, last week's result, the rules. |
+| **Week** | Scores, every missed task this week, excuses left, last week's result, the rules. |
+| **Widgets** | Live previews of every widget, their look (theme, glass/solid/colorful, transparency, accent, text size, finished tasks), *Add to home screen*, sync status and app updates. |
 
 ## Widgets
 
-Long-press the home screen → Widgets → **Lizen**. All of them resize, follow the
-system light/dark theme, and redraw whenever the app refreshes; Android also
-refreshes them every 30 minutes on its own. Taps on your tasks mark them without
-opening the app.
+Long-press the home screen → Widgets → **Lizen**, or use *Add to home screen* on the app's Widgets tab.
+All of them resize and redraw whenever the app refreshes; Android also refreshes them every 30 minutes.
 
 | Widget | Default size | What it shows |
 | --- | --- | --- |
-| Duel | 4×1 | Both weekly XP bars, days left, penalty tasks owed |
-| My today | 4×2 | Your checklist — tap to mark done |
-| Partner | 4×1 | Your partner's progress ring and what they just did |
+| My today | 4×2 | Reminder-style checklist that scrolls: tap a circle to tick, tap again to untick, + to add a task |
+| Next up | 2×2 | The next open task and a big Done (or +1) button |
+| Progress | 2×2 | Today's ring with the % done, this week's score and your shared streak |
+| Together | 4×2 | Both of your rings side by side, week scores, latest activity |
+| Everything | 4×4 | Scores, both checklists, the week, savings and the next deadline |
+| Weekly duel | 4×1 | Both weekly scores and who is ahead |
+| Partner | 4×2 | Your partner's ring, what they just did, and their list |
 | Week | 4×1 | This week's split-day cells, shared streak, savings bar |
 | Month | 4×2 | The month as split-day cells |
-| Everything | 4×4 | Duel, both checklists, the week, savings and the next deadline |
 
-**One-screen layout** (a standard 4×5 home screen): Duel, My today, Partner, Week
-stacked top to bottom fill it exactly. Or use **Everything** alone and resize it
-to the whole screen.
+**Ticking from a widget** is saved on the phone first (an outbox in AsyncStorage) and every widget
+redraws from it instantly; the tick is then sent to the server, and anything that could not be sent
+(server asleep, no signal) is retried on the next refresh or when the app opens. The Widgets tab shows
+how many ticks are waiting and a log of anything that went wrong.
 
 ## Logging in
 
@@ -46,16 +49,39 @@ npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL --value https://your-se
 
 ## Building an installable APK
 
-Widgets need a real build (they don't run in Expo Go). With a free Expo account:
+Widgets need a real build (they don't run in Expo Go). Two ways:
+
+**Locally** (Android SDK + JDK 21), signed with the release key in `~/keys/lizen-release.jks`
+(its passwords are in `~/keys/lizen-release.properties` — keep both safe; every future update
+must be signed with the same key or Android refuses to install it over the old one):
 
 ```bash
 cd mobile
-npx eas-cli@latest login
-npx eas-cli@latest build --platform android --profile preview
+EXPO_PUBLIC_API_URL=https://aauaiandrobotics.com/repositories/private/backendAdvanced-telegram-task-tracker \
+  npx expo prebuild --platform android --clean
+cd android
+set -a; . ~/keys/lizen-release.properties; set +a
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 \
+  -Pandroid.injected.signing.store.file="$storeFile" -Pandroid.injected.signing.store.password="$storePassword" \
+  -Pandroid.injected.signing.key.alias="$keyAlias" -Pandroid.injected.signing.key.password="$keyPassword"
+# → android/app/build/outputs/apk/release/app-release.apk
 ```
 
-EAS builds in the cloud and gives a link to download the `.apk`; open it on each
-phone to install.
+**With EAS** (`npx eas-cli@latest build --platform android --profile preview`) — note EAS signs with
+its own key unless you upload `~/keys/lizen-release.jks` with `eas credentials`, and APKs signed
+with different keys cannot update each other.
+
+## Releasing an update
+
+Bump `version` and `android.versionCode` in `app.json`, build, then publish a GitHub release with the
+APK attached:
+
+```bash
+gh release create v1.2.0 lizen-1.2.0.apk --title "Lizen 1.2.0" --notes-file notes.md
+```
+
+The website's Download page and the app's update check both read the latest release, so the
+update shows up for both of you straight away.
 
 ## Developing
 

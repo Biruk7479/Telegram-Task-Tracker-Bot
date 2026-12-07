@@ -3,7 +3,7 @@
     "name": "Lizen",
     "slug": "lizen-tracker",
     "scheme": "lizen",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,8 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 10200
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -31,9 +32,53 @@
         {
           "widgets": [
             {
+              "name": "Today",
+              "label": "Lizen · My today",
+              "description": "Your checklist — tap a circle to tick it, tap again to untick",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Next",
+              "label": "Lizen · Next up",
+              "description": "The one task to do now, with a big Done button",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Progress",
+              "label": "Lizen · Progress",
+              "description": "Today's progress ring and this week's score",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Together",
+              "label": "Lizen · Together",
+              "description": "Both of your days side by side",
+              "minWidth": "180dp",
+              "minHeight": "90dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
               "name": "Board",
-              "label": "Lizen \u00b7 Everything",
-              "description": "Duel, both checklists, the week and savings in one widget",
+              "label": "Lizen · Everything",
+              "description": "Scores, both checklists, the week and savings in one widget",
               "minWidth": "250dp",
               "minHeight": "250dp",
               "targetCellWidth": 4,
@@ -43,9 +88,9 @@
             },
             {
               "name": "Duel",
-              "label": "Lizen \u00b7 Duel",
-              "description": "Both weekly XP bars and the days left",
-              "minWidth": "250dp",
+              "label": "Lizen · Weekly duel",
+              "description": "Both weekly scores and who is ahead",
+              "minWidth": "180dp",
               "minHeight": "40dp",
               "targetCellWidth": 4,
               "targetCellHeight": 1,
@@ -53,32 +98,21 @@
               "updatePeriodMillis": 1800000
             },
             {
-              "name": "Today",
-              "label": "Lizen \u00b7 My today",
-              "description": "Your checklist \u2014 tap a task to mark it done",
-              "minWidth": "250dp",
-              "minHeight": "110dp",
+              "name": "Partner",
+              "label": "Lizen · Partner",
+              "description": "Your partner's day and what they just did",
+              "minWidth": "180dp",
+              "minHeight": "40dp",
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000
             },
             {
-              "name": "Partner",
-              "label": "Lizen \u00b7 Partner",
-              "description": "Your partner's progress and what they just did",
-              "minWidth": "250dp",
-              "minHeight": "40dp",
-              "targetCellWidth": 4,
-              "targetCellHeight": 1,
-              "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
-            },
-            {
               "name": "Week",
-              "label": "Lizen \u00b7 Week",
+              "label": "Lizen · Week",
               "description": "This week for both of you, plus the savings goal",
-              "minWidth": "250dp",
+              "minWidth": "180dp",
               "minHeight": "40dp",
               "targetCellWidth": 4,
               "targetCellHeight": 1,
@@ -87,9 +121,9 @@
             },
             {
               "name": "Month",
-              "label": "Lizen \u00b7 Month",
+              "label": "Lizen · Month",
               "description": "The month, each day split between the two of you",
-              "minWidth": "250dp",
+              "minWidth": "180dp",
               "minHeight": "110dp",
               "targetCellWidth": 4,
               "targetCellHeight": 2,

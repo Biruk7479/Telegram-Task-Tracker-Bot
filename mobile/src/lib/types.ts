@@ -28,6 +28,17 @@ export interface Occurrence {
   resolvedAt?: string;
 }
 
+// The weekly score: % of the week's tasks so far that were finished.
+export interface Score {
+  percent: number;
+  due: number;
+  done: number;
+  missed: number;
+  ignored: number;
+  excused: number;
+  pending: number;
+}
+
 export interface Member {
   userId: string;
   name: string;
@@ -35,7 +46,9 @@ export interface Member {
   total: number;
   items: Occurrence[];
   level: number;
+  /** The weekly score in % (named for older servers, where it was XP). */
   weeklyXp: number;
+  score?: Score;
   excusesLeft: number;
   pendingRewards: string[];
   topStreak: { taskId: string; days: number } | null;
@@ -80,6 +93,7 @@ export interface WeekResult {
 }
 
 export interface Rules {
+  maxScore?: number;
   startXp: number;
   penalty: { missed: number; ignored: number };
   excusesPerWeek: number;
@@ -124,7 +138,7 @@ export interface StructureArea {
 export interface WeekReport {
   weekKey: string;
   result: WeekResult | null;
-  members: { userId: string; name: string; xp: number; excusesLeft: number; penalties: Occurrence[] }[];
+  members: { userId: string; name: string; xp: number; score?: Score; excusesLeft: number; penalties: Occurrence[] }[];
 }
 
 export interface RangeReport {

@@ -1,13 +1,15 @@
 // Loads what the widgets draw. Runs in the headless task too, so it only uses
-// storage and fetch; on any network failure it falls back to the last cache.
+// storage and fetch. Waiting ticks (the outbox) are sent first and always
+// drawn on top of whatever the server returned; on any network failure it
+// falls back to the last saved board.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchBoard, fetchRange } from '../lib/api';
+import { applyOutbox, flushOutbox, loadOutbox } from '../lib/outbox';
 import { loadCachedBoard, loadSession, type Session } from '../lib/storage';
 import type { RangeReport } from '../lib/types';
 import type { WidgetData } from './components';
 
 const MONTH_KEY = 'lizen.month';
-const TIMEOUT = 10000;
 
 const monthBounds = (today: string) => {
   const [y, m] = today.split('-').map(Number);
@@ -16,31 +18,58 @@ const monthBounds = (today: string) => {
   return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` };
 };
 
-export async function loadMonth(session: Session, today: string): Promise<RangeReport | null> {
+export async function loadCachedMonth(): Promise<RangeReport | null> {
+  const raw = await AsyncStorage.getItem(MONTH_KEY).catch(() => null);
+  return raw ? (JSON.parse(raw) as RangeReport) : null;
+}
+
+export async function loadMonth(session: Session, today: string, timeoutMs = 8000): Promise<RangeReport | null> {
   const { from, to } = monthBounds(today);
   try {
-    const month = await fetchRange(session, from, to, TIMEOUT);
+    const month = await fetchRange(session, from, to, timeoutMs);
     await AsyncStorage.setItem(MONTH_KEY, JSON.stringify(month));
     return month;
   } catch {
-    const raw = await AsyncStorage.getItem(MONTH_KEY).catch(() => null);
-    return raw ? (JSON.parse(raw) as RangeReport) : null;
+    return loadCachedMonth();
   }
 }
 
-export async function loadWidgetData({ withMonth = false } = {}): Promise<WidgetData> {
+// Draws from the phone's saved state only — instant, no network. Used right
+// after a tap so every widget shows the tick straight away.
+export async function cachedWidgetData({ withMonth = false } = {}): Promise<WidgetData> {
   const session = await loadSession();
   if (!session) return { board: null, meId: null, loggedOut: true };
-
   const meId = session.user.telegramId;
-  let board;
-  let offline = false;
-  try {
-    board = await fetchBoard(session, TIMEOUT);
-  } catch {
-    board = (await loadCachedBoard())?.board ?? null;
-    offline = true;
+  const [cached, outbox] = await Promise.all([loadCachedBoard(), loadOutbox()]);
+  const board = cached ? applyOutbox(cached.board, meId, outbox) : null;
+  return { board, meId, month: withMonth ? await loadCachedMonth() : null, syncing: outbox.length };
+}
+
+// Timeouts keep the whole widget task well inside the 30 seconds Android
+// gives it, even when the server is slow to wake up.
+export async function loadWidgetData({ withMonth = false, flushMs = 10000, boardMs = 8000, monthMs = 6000 } = {}): Promise<WidgetData> {
+  const session = await loadSession();
+  if (!session) return { board: null, meId: null, loggedOut: true };
+  const meId = session.user.telegramId;
+
+  const flushed = await flushOutbox(session, flushMs);
+  // If the server could not take the waiting ticks it will not answer a board
+  // request either: skip straight to the saved board.
+  const unreachable = flushed.left > 0 && !!flushed.error;
+
+  let raw = null;
+  let offline = unreachable;
+  if (!unreachable) {
+    try {
+      raw = await fetchBoard(session, boardMs);
+    } catch {
+      offline = true;
+    }
   }
-  const month = withMonth && board ? await loadMonth(session, board.today) : null;
-  return { board, meId, month, offline };
+  if (!raw) raw = (await loadCachedBoard())?.board ?? null;
+
+  const outbox = await loadOutbox();
+  const board = raw ? applyOutbox(raw, meId, outbox) : null;
+  const month = withMonth && board ? (offline ? await loadCachedMonth() : await loadMonth(session, board.today, monthMs)) : null;
+  return { board, meId, month, offline, syncing: outbox.length };
 }

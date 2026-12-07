@@ -1,66 +1,83 @@
 // Headless task for the home-screen widgets: draws them when Android asks
 // (added, resized, every 30 minutes) and handles taps without opening the app.
+//
+// A tap on a task is saved on the phone first (the outbox) and every widget is
+// redrawn from that straight away, before any network call. Only then is it
+// sent to the server. So a tick shows instantly and is never lost, even if
+// the server is asleep or there is no signal — it goes through on the next
+// refresh. Android stops this task after 30 seconds, so the network part has
+// tight time limits.
 import { requestWidgetUpdate, type WidgetTaskHandlerProps } from 'react-native-android-widget';
-import { mark, tapAction } from '../lib/api';
-import { applyLocally, replaceOccurrence, myOpenList } from '../lib/local';
-import { loadCachedBoard, loadSession } from '../lib/storage';
-import { loadSurfaceStyle, loadThemeMode, type SurfaceStyle, type ThemeMode } from '../lib/theme';
-import { loadWidgetData } from './data';
+import { tapAction } from '../lib/api';
+import { myOpenList } from '../lib/local';
+import { enqueue, logWidget } from '../lib/outbox';
 import { syncNotifications } from '../lib/notify';
-import { isWidgetName, renderWidget, WIDGET_NAMES } from './render';
+import { loadSession } from '../lib/storage';
 import type { WidgetData } from './components';
+import { cachedWidgetData, loadCachedMonth, loadWidgetData } from './data';
+import { loadWidgetPrefs, type WidgetPrefs } from './prefs';
+import { isWidgetName, renderWidget, WIDGET_NAMES } from './render';
 
-// Redraw every other placed widget from the same fresh data.
-async function redrawOthers(except: string, data: WidgetData, mode: ThemeMode, style: SurfaceStyle) {
+// Redraw every other placed widget from the same data (launchers ignore names
+// that have no widget placed).
+async function redrawOthers(except: string, data: WidgetData, prefs: WidgetPrefs) {
+  const month = data.month ?? await loadCachedMonth();
   for (const name of WIDGET_NAMES) {
     if (name === except) continue;
     await requestWidgetUpdate({
       widgetName: name,
-      renderWidget: async (info) => {
-        const own = name === 'Month' ? await loadWidgetData({ withMonth: true }) : data;
-        return renderWidget(name, own, info, mode, style);
-      },
-    });
+      renderWidget: (info) => renderWidget(name, name === 'Month' ? { ...data, month } : data, info, prefs),
+    }).catch(() => {});
   }
 }
 
+async function handleToggle(props: WidgetTaskHandlerProps, prefs: WidgetPrefs) {
+  const { widgetInfo, clickActionData } = props;
+  const taskId = String(clickActionData?.taskId ?? '');
+  const date = String(clickActionData?.date ?? '');
+  const before = await cachedWidgetData();
+  if (!before.board || !before.meId) return;
+
+  const item = myOpenList(before.board, before.meId).find((o) => o.taskId === taskId && o.date === date);
+  if (!item) {
+    await logWidget('Tapped a task that is no longer on today\'s list — refreshing');
+    return;
+  }
+  await enqueue({ taskId, date, action: tapAction(item) });
+
+  const after = await cachedWidgetData({ withMonth: widgetInfo.widgetName === 'Month' });
+  props.renderWidget(renderWidget(widgetInfo.widgetName as never, after, widgetInfo, prefs));
+  await redrawOthers(widgetInfo.widgetName, after, prefs);
+}
+
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
-  const { widgetInfo, widgetAction, clickAction, clickActionData } = props;
+  const { widgetInfo, widgetAction, clickAction } = props;
   const name = widgetInfo.widgetName;
   if (!isWidgetName(name) || widgetAction === 'WIDGET_DELETED') return;
-  const mode = await loadThemeMode();
-  const style = await loadSurfaceStyle();
+  const prefs = await loadWidgetPrefs();
+  const click = widgetAction === 'WIDGET_CLICK';
 
-  if (widgetAction === 'WIDGET_CLICK' && clickAction === 'TOGGLE') {
-    const session = await loadSession();
-    const cached = (await loadCachedBoard())?.board;
-    const taskId = String(clickActionData?.taskId ?? '');
-    const date = String(clickActionData?.date ?? '');
-    const target = session && cached
-      ? myOpenList(cached, session.user.telegramId).find((o) => o.taskId === taskId && o.date === date && o.status === 'pending')
-      : undefined;
-
-    if (session && cached && target) {
-      const action = tapAction(target);
-      // Show the result straight away, then confirm with the server.
-      props.renderWidget(renderWidget(name, {
-        board: replaceOccurrence(cached, applyLocally(target, action)), meId: session.user.telegramId,
-      }, widgetInfo, mode, style));
-      try {
-        await mark(session, { taskId, date, action });
-      } catch {
-        // The fresh board below shows the real state if the mark failed.
-      }
+  if (click && clickAction === 'TOGGLE') {
+    try {
+      await handleToggle(props, prefs);
+    } catch (err) {
+      await logWidget(`Tap failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+  } else if (widgetAction === 'WIDGET_ADDED' || widgetAction === 'WIDGET_RESIZED' || click) {
+    // Draw something right away from what the phone already has.
+    props.renderWidget(renderWidget(name, await cachedWidgetData({ withMonth: name === 'Month' }), widgetInfo, prefs));
   }
 
   const data = await loadWidgetData({ withMonth: name === 'Month' });
-  props.renderWidget(renderWidget(name, data, widgetInfo, mode, style));
+  if (data.offline && data.syncing) await logWidget(`Server not reachable — ${data.syncing} tick(s) saved, will retry`);
+  props.renderWidget(renderWidget(name, data, widgetInfo, prefs));
 
-  // Background updates also keep reminders and partner alerts current.
-  const session = await loadSession();
-  if (session && data.board && !data.offline) await syncNotifications(session, data.board);
-
-  // A tap changes what every widget shows; keep them in step.
-  if (widgetAction === 'WIDGET_CLICK') await redrawOthers(name, data, mode, style);
+  if (click) {
+    // A tap changes what every widget shows; keep them in step.
+    await redrawOthers(name, data, prefs);
+  } else {
+    // Periodic updates also keep the phone's reminders current.
+    const session = await loadSession();
+    if (session && data.board && !data.offline) await syncNotifications(session, data.board).catch(() => {});
+  }
 }

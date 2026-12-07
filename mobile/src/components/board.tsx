@@ -19,11 +19,11 @@ export function DuelCard({ board }: { board: Board }) {
           <View style={styles.row}>
             <Avatar name={m.name} color={memberColor(p, i)} diameter={26} />
             <T bold size={size.md} style={{ flex: 1 }}>{m.name}</T>
-            <T bold size={size.md} color={m.weeklyXp < board.rules.startXp ? p.danger : p.text}>♥ {m.weeklyXp}</T>
+            <T bold size={size.md}>{m.weeklyXp}%</T>
             <T size={size.sm} muted>  L{m.level} · 🙏{m.excusesLeft}</T>
           </View>
           <View style={styles.row}>
-            <Bar fraction={m.weeklyXp / board.rules.startXp} color={memberColor(p, i)} height={14} />
+            <Bar fraction={m.weeklyXp / (board.rules.maxScore ?? board.rules.startXp)} color={memberColor(p, i)} height={14} />
           </View>
         </View>
       ))}
@@ -199,7 +199,7 @@ export function ItemSheet({ item, excusesLeft, rules, onClose, onAction }: {
       { label: '+1', action: 'progress' as Action, amount: 1, kind: 'ghost' as const },
       { label: '−1', action: 'progress' as Action, amount: -1, kind: 'ghost' as const, disabled: item.progress <= 0 },
     ] : []),
-    { label: `✕ Not done (−${rules.penalty.missed})`, action: 'missed', kind: 'danger' },
+    { label: '✕ Not done', action: 'missed', kind: 'danger' },
     { label: `🙏 Excuse (${excusesLeft} left)`, action: 'excused', kind: 'ghost', disabled: excusesLeft <= 0 && item.status !== 'excused' },
     { label: 'Undo', action: 'undo', kind: 'ghost', disabled: item.status === 'pending' && item.progress === 0 },
   ];

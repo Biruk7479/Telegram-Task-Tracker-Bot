@@ -35,6 +35,7 @@ export default function TabLayout() {
       <Tabs.Screen name="calendar" options={{ title: 'Calendar', tabBarIcon: icon('calendar-outline') }} />
       <Tabs.Screen name="tasks" options={{ title: 'Tasks', tabBarIcon: icon('list-outline') }} />
       <Tabs.Screen name="week" options={{ title: 'Week', tabBarIcon: icon('trophy-outline') }} />
+      <Tabs.Screen name="widgets" options={{ title: 'Widgets', tabBarIcon: icon('apps-outline') }} />
     </Tabs>
   );
 }

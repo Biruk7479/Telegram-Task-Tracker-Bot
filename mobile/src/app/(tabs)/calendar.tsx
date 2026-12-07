@@ -117,7 +117,7 @@ export default function CalendarScreen() {
                     <T size={size.sm} color={o.status === 'done' ? memberColor(p, i) : o.status === 'missed' || o.status === 'ignored' ? p.danger : p.muted}>
                       {statusGlyph(o)}{' '}
                     </T>
-                    {o.taskName} <T size={size.xs} muted>{[counterText(o), o.penalty ? `−${o.penalty}` : '', o.status === 'ignored' ? 'ignored' : ''].filter(Boolean).join(' · ')}</T>
+                    {o.taskName} <T size={size.xs} muted>{[counterText(o), o.status === 'ignored' ? 'never ticked' : o.status === 'missed' ? 'not done' : ''].filter(Boolean).join(' · ')}</T>
                   </T>
                 ))}
               </View>
