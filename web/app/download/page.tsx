@@ -360,6 +360,7 @@ export default function DownloadPage() {
             {[
               ['“There was a problem parsing the package”', 'The download was cut off or damaged on the way. That happens on a weak connection. Delete the file from Downloads and download it again, ideally on Wi-Fi.'],
               ['Android says “App not installed”', 'That happens once when moving from an older build that was signed differently. Uninstall Lizen, install the new file and log in again. Updates after that install over the top.'],
+              ['“Not compatible with this phone” or “CPU not supported”', 'Lizen 1.2.6 and newer run on both 32-bit and 64-bit phones (including older ones like the Tecno Spark 7) and need Android 7 or newer. If you still see this, you have an older download: delete it and download again from this page.'],
               ['Android warns about unknown apps', 'That’s normal for apps from outside the Play Store. Allow it for your browser (or Files) once and install.'],
               ['How do I update later?', 'Lizen checks for new versions by itself and shows an Update button. It brings you back here with the new file.'],
             ].map(([q, a]) => (

@@ -61,7 +61,7 @@ EXPO_PUBLIC_API_URL=https://aauaiandrobotics.com/repositories/private/backendAdv
   npx expo prebuild --platform android --clean
 cd android
 set -a; . ~/keys/lizen-release.properties; set +a
-./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 \
+./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
   -Pandroid.injected.signing.store.file="$storeFile" -Pandroid.injected.signing.store.password="$storePassword" \
   -Pandroid.injected.signing.key.alias="$keyAlias" -Pandroid.injected.signing.key.password="$keyPassword"
 # → android/app/build/outputs/apk/release/app-release.apk
@@ -74,8 +74,10 @@ with different keys cannot update each other.
 ## Releasing an update
 
 Bump `version` and `android.versionCode` in `app.json` (and in `android/app/build.gradle` if the
-native project is already generated), build for phones only (`-PreactNativeArchitectures=arm64-v8a`),
-then put the APK on the website:
+native project is already generated), build for phones (`-PreactNativeArchitectures=armeabi-v7a,arm64-v8a`),
+then put the APK on the website. Keep **both** ARM types: cheaper phones such as the Tecno Spark 7 run
+32-bit Android (`armeabi-v7a`) even on a 64-bit chip, and an `arm64-v8a`-only APK refuses to install
+there ("not compatible"). Leave out `x86`/`x86_64` (emulators only) to keep the download small.
 
 1. Copy it to `web/public/app/Lizen-<version>.apk` and delete the previous APK there.
 2. Update `web/public/app/latest.json`: `version`, `apk`, `size`, `sha256` (`sha256sum`), `publishedAt`
