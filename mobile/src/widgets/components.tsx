@@ -682,7 +682,11 @@ export function BoardWidget({ data, size, look, prefs }: P) {
   if (data.loggedOut) return <Notice look={look} title="Lizen" body="Open the app to log in" />;
   if (!data.board || !data.meId) return <Notice look={look} title="Loading…" />;
   const board = data.board;
-  const { me, partner, members } = membersOf(data);
+  const { me, partner } = membersOf(data);
+  // Left column is always you, right is your partner: the score headers must
+  // follow the same order as the task lists below them, not the server's
+  // member order (Aj first), or Lily sees her list under Aj's name.
+  const columns = [me, partner].filter((m): m is Member => !!m);
   const inner = size.width - PAD * 2;
   const col = (inner - 12) / 2;
   const showWeek = size.height >= 320;
@@ -698,7 +702,7 @@ export function BoardWidget({ data, size, look, prefs }: P) {
     <Card look={look}>
       <Header look={look} title="Lizen" subtitle={status || `${dateLabel(board.today)} · ${board.daysLeftInWeek}d left in the week`} add />
       <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', marginTop: 8 }}>
-        {members.map((m, i) => {
+        {columns.map((m, i) => {
           const color = colorOf(data, m.userId, look);
           return (
             <FlexWidget key={m.userId} style={{ width: col, flexDirection: 'column', marginLeft: i ? 12 : 0 }}>
