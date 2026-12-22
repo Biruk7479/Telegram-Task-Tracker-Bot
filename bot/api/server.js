@@ -7,6 +7,7 @@ const { signToken, checkPassword, loginLimiter, requireAuth } = require('./auth'
 const occurrences = require('../services/occurrenceService');
 const taskService = require('../services/taskService');
 const dares = require('../services/dareService');
+const structure = require('../services/structureService');
 const { ensureMembers } = require('../services/userService');
 const { isScheduledOn, assigneesOf } = require('../services/schedule');
 const {
@@ -230,14 +231,15 @@ router.get('/api/tasks/:taskId', handle(async (req, res) => {
 
 router.post('/api/tasks', requireAuth, handle(async (req, res) => {
   const { name, description, type, schedule, assignedTo, xpReward, ...extra } = req.body || {};
-  if (!name || !type) throw badRequest('Missing required fields: name, type');
+  if (!String(name || '').trim() || !type) throw badRequest('Missing required fields: name, type');
   if (!VALID_TYPES.includes(type)) throw badRequest('Invalid task type');
   validateSchedule(type, schedule);
-  const assignees = (assignedTo || [req.userId]).map(String);
+  const assignees = [...new Set((assignedTo?.length ? assignedTo : [req.userId]).map(String))];
   if (!assignees.every(config.isMember)) throw badRequest('assignedTo must only contain members');
+  await ensureCategory(extra.area, assignees);
 
   const task = await taskService.createTask(
-    name, description || '', type, schedule || {}, req.userId, xpReward || 10, assignees, extra,
+    String(name).trim(), description || '', type, schedule || {}, req.userId, xpReward || 10, assignees, extra,
   );
   res.status(201).json(task);
 }));
@@ -249,7 +251,9 @@ router.put('/api/tasks/:taskId', requireAuth, handle(async (req, res) => {
   }
   const existing = await Task.findById(req.params.taskId);
   if (!existing) return res.status(404).json({ error: 'Task not found' });
+  if (updates.name !== undefined && !String(updates.name).trim()) throw badRequest('the task needs a name');
   if (updates.schedule) validateSchedule(existing.type, { ...existing.schedule?.toObject?.(), ...updates.schedule });
+  if (updates.area) await ensureCategory(updates.area, updates.assignedTo || existing.assignedTo);
 
   const task = await taskService.updateTask(req.params.taskId, updates);
 
@@ -284,12 +288,28 @@ router.delete('/api/tasks/:taskId', requireAuth, handle(async (req, res) => {
 }));
 
 function validateSchedule(type, schedule = {}) {
-  if (schedule.time && !/^\d{1,2}:\d{2}$/.test(schedule.time)) throw badRequest('schedule.time must be HH:MM');
+  const time = /^(\d{1,2}):(\d{2})$/.exec(schedule.time || '');
+  if (schedule.time && (!time || Number(time[1]) > 23 || Number(time[2]) > 59)) throw badRequest('schedule.time must be HH:MM');
   if ((type === 'weekly' || type === 'custom')
-    && (!Array.isArray(schedule.days) || !schedule.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6))) {
-    throw badRequest('schedule.days must be a list of weekdays 0-6');
+    && (!Array.isArray(schedule.days) || !schedule.days.length
+      || !schedule.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6))) {
+    throw badRequest('pick at least one weekday (schedule.days, 0-6)');
   }
-  if (type === 'one-time' && !schedule.date) throw badRequest('schedule.date is required for one-time tasks');
+  if (type === 'one-time') {
+    // A stored date comes back from Mongo as a Date; clients send 'YYYY-MM-DD'.
+    const key = (schedule.date instanceof Date ? schedule.date.toISOString() : String(schedule.date || '')).slice(0, 10);
+    const d = new Date(`${key}T12:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== key) {
+      throw badRequest('schedule.date must be a real date, YYYY-MM-DD');
+    }
+  }
+}
+
+// A task can name a category that does not exist yet: it is added to the
+// assignees' list (shared for both), the same as adding it by hand.
+async function ensureCategory(area, assignees) {
+  if (!structure.cleanName(area)) return;
+  await structure.addArea(structure.ownerForAssignees(assignees), area);
 }
 
 // ==================== DARES ====================
@@ -351,6 +371,13 @@ router.post('/api/goals/:goalId/contribute', requireAuth, handle(async (req, res
 
 router.get('/api/structure', handle(async (req, res) => {
   res.json(await Structure.find().sort({ owner: 1, sort: 1 }).lean());
+}));
+
+// Add one category: { owner: 'zen' | 'li' | 'lizen', area }. An existing name
+// (any case) comes back as it is, with 200 instead of 201.
+router.post('/api/structure/areas', requireAuth, handle(async (req, res) => {
+  const { area, created } = await structure.addArea(String(req.body?.owner || '').toLowerCase(), req.body?.area);
+  res.status(created ? 201 : 200).json(area);
 }));
 
 // Replace the whole plan: [{ owner, area, items }], in the order given. The

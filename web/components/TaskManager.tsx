@@ -1,22 +1,31 @@
 'use client';
 
-import { useState } from 'react';
-import { apiService, Task } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { apiService, StructureArea, Task } from '@/lib/api';
 import { useConfirm } from './ConfirmDialog';
 
 interface TaskManagerProps {
   tasks: Task[];
   currentUserId: string;
   partnerUserId: string;
+  /** Server user 1: personal categories are "zen" for them, "li" for the other. */
+  zenUserId: string;
   onTaskCreated?: () => void;
   onTaskUpdated?: () => void;
   onTaskDeleted?: () => void;
 }
 
+// The API's own reason, e.g. "pick at least one weekday", when there is one.
+const serverMessage = (error: unknown) => {
+  const msg = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
+  return msg ? `: ${msg}` : '';
+};
+
 export default function TaskManager({
   tasks,
   currentUserId,
   partnerUserId,
+  zenUserId,
   onTaskCreated,
   onTaskUpdated,
   onTaskDeleted,
@@ -25,6 +34,11 @@ export default function TaskManager({
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [loading, setLoading] = useState(false);
   const { confirm, dialog } = useConfirm();
+  const [structure, setStructure] = useState<StructureArea[]>([]);
+  const [newCategory, setNewCategory] = useState<string | null>(null); // null: picking from the list
+
+  const loadStructure = () => apiService.getStructure().then(setStructure).catch(() => {});
+  useEffect(() => { loadStructure(); }, []);
 
   // Form state
   const [formData, setFormData] = useState({
@@ -35,7 +49,18 @@ export default function TaskManager({
     days: [] as number[],
     date: '',
     assignedTo: 'both' as 'me' | 'partner' | 'both',
+    area: '',
   });
+
+  // Categories follow who does the task: shared for both, else that person's.
+  const ownerOf = (who: 'me' | 'partner' | 'both') => {
+    if (who === 'both') return 'lizen';
+    const id = who === 'me' ? currentUserId : partnerUserId;
+    return id === zenUserId ? 'zen' : 'li';
+  };
+  const categories = structure.filter((a) => a.owner === ownerOf(formData.assignedTo)).map((a) => a.area);
+  if (formData.area && !categories.includes(formData.area)) categories.push(formData.area);
+  const chosenArea = () => (newCategory !== null ? newCategory.replace(/\s+/g, ' ').trim() : formData.area);
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,14 +90,17 @@ export default function TaskManager({
       }
 
       await apiService.createTask({
-        name: formData.name,
+        name: formData.name.trim(),
         description: formData.description,
         type: formData.type,
         schedule,
         createdBy: currentUserId,
         assignedTo,
         xpReward: 10,
+        area: chosenArea(),
       });
+      setNewCategory(null);
+      loadStructure();
 
       // Reset form
       setFormData({
@@ -83,13 +111,14 @@ export default function TaskManager({
         days: [],
         date: '',
         assignedTo: 'both',
+        area: '',
       });
       setShowCreateForm(false);
 
       if (onTaskCreated) onTaskCreated();
     } catch (error) {
       console.error('Error creating task:', error);
-      alert('Failed to create task');
+      alert(`Failed to create task${serverMessage(error)}`);
     } finally {
       setLoading(false);
     }
@@ -110,6 +139,7 @@ export default function TaskManager({
     }
     if (formData.type === 'one-time' && formData.date !== String(task.schedule?.date || '').slice(0, 10)) changes.push(`Date → ${formData.date}`);
     if (whoLabel !== who(task.assignedTo)) changes.push(`Who: ${who(task.assignedTo)} → ${whoLabel}`);
+    if (chosenArea() !== (task.area || '')) changes.push(`Category: ${task.area || 'none'} → ${chosenArea() || 'none'}${newCategory !== null ? ' (new)' : ''}`);
     return changes;
   };
 
@@ -160,17 +190,20 @@ export default function TaskManager({
       }
 
       await apiService.updateTask(editingTask._id, {
-        name: formData.name,
+        name: formData.name.trim(),
         description: formData.description,
         schedule,
         assignedTo,
+        area: chosenArea(),
       });
 
       setEditingTask(null);
+      setNewCategory(null);
+      loadStructure();
       if (onTaskUpdated) onTaskUpdated();
     } catch (error) {
       console.error('Error updating task:', error);
-      alert('Failed to update task');
+      alert(`Failed to update task${serverMessage(error)}`);
     } finally {
       setLoading(false);
     }
@@ -216,7 +249,9 @@ export default function TaskManager({
       days: task.schedule?.days || [],
       date: task.schedule?.date ? String(task.schedule.date).slice(0, 10) : '',
       assignedTo,
+      area: task.area || '',
     });
+    setNewCategory(null);
   };
 
   const toggleDay = (day: number) => {
@@ -352,7 +387,7 @@ export default function TaskManager({
             <select
               value={formData.assignedTo}
               onChange={(e) =>
-                setFormData({ ...formData, assignedTo: e.target.value as any })
+                setFormData({ ...formData, assignedTo: e.target.value as any, area: '' })
               }
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700"
             >
@@ -360,6 +395,51 @@ export default function TaskManager({
               <option value="partner">👥 Just Partner</option>
               <option value="both">👫 Both of Us</option>
             </select>
+          </div>
+
+          {/* Category */}
+          <div>
+            <label className="block text-sm font-medium mb-1">
+              Category <span className="font-normal text-gray-500">
+                ({formData.assignedTo === 'both' ? 'shared' : formData.assignedTo === 'me' ? 'your' : 'partner’s'} list, optional)
+              </span>
+            </label>
+            {newCategory === null ? (
+              <select
+                value={formData.area}
+                onChange={(e) => {
+                  if (e.target.value === '__new__') setNewCategory('');
+                  else setFormData({ ...formData, area: e.target.value });
+                }}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700"
+              >
+                <option value="">No category</option>
+                {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                <option value="__new__">＋ New category…</option>
+              </select>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  maxLength={40}
+                  autoFocus
+                  placeholder="New category name"
+                  className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewCategory(null)}
+                  className="px-3 py-2 rounded-md bg-gray-200 dark:bg-gray-600 text-sm"
+                >
+                  Pick from list
+                </button>
+              </div>
+            )}
+            {newCategory !== null && (
+              <p className="mt-1 text-xs text-gray-500">It is added to the list when you save the task.</p>
+            )}
           </div>
 
           {/* Form Actions */}
@@ -376,6 +456,7 @@ export default function TaskManager({
               onClick={() => {
                 setShowCreateForm(false);
                 setEditingTask(null);
+                setNewCategory(null);
               }}
               className="flex-1 bg-gray-300 hover:bg-gray-400 dark:bg-gray-600 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-semibold py-2 px-4 rounded-md transition-colors"
             >
@@ -402,6 +483,7 @@ export default function TaskManager({
                 )}
                 <div className="flex gap-4 mt-2 text-xs text-gray-500">
                   <span>📋 {task.type}</span>
+                  {task.area && <span>🗂 {task.area}</span>}
                   {task.schedule?.time && <span>⏰ {task.schedule.time}</span>}
                   {task.schedule?.days && (
                     <span>

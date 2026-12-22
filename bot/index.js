@@ -7,6 +7,8 @@ const occurrences = require('./services/occurrenceService');
 const { Occurrence } = require('./database/models');
 const { TZ, todayKey, addDays, weekKeyOf, isDayOpen, localParts } = require('./utils/time');
 const cron = require('node-cron');
+const addTaskFlow = require('./addTaskFlow');
+const structure = require('./services/structureService');
 
 // Connect to database
 connectDB().then(ensureMembers).catch((err) => console.error('Startup error:', err));
@@ -228,13 +230,14 @@ command('help', (msg) => {
 ━━━━━━━━━━━━━━━━
 
 *Creating Tasks*
-Use /addtask and follow the prompts to create daily, weekly, or flexible tasks.
+Use /addtask and tap through the steps: who does it, its category (pick one or add a new one), how often, and the time. You see a summary and confirm before anything is saved.
 Use /bulkadd to add multiple tasks at once using a simple format.
 
 *Task Types*
-• *Daily* - Repeats every day at a specific time
-• *Weekly* - Repeats on specific days at a specific time
-• *Flexible* - No schedule, check in manually
+• *Every day* - Repeats every day at a specific time
+• *Some days* - Repeats on the days you pick, at a specific time
+• *Once* - One date and time
+• *Whenever* - No schedule, check in manually
 
 *Tracking Progress*
 When it's time to complete a task, I'll ask both of you if you completed it. Reply with Yes or No.
@@ -255,7 +258,7 @@ Every morning (${config.rules.digest.morning}) and evening (${config.rules.diges
 *Other Commands*
 • /today - See both of your days and answer open tasks
 • /week - Scores, penalties and excuses left this week
-• /addtask - Create a new task
+• /addtask - Create a new task (with a category)
 • /bulkadd - Add multiple tasks at once
 • /edittask - Edit an existing task (name, time, schedule, description, date)
 • /markdone - Mark a task as completed in advance (no confirmation needed)
@@ -384,14 +387,77 @@ command('dares', async (msg) => {
   send(msg.chat.id, text, { parse_mode: 'HTML', disable_web_page_preview: true });
 });
 
-// Command: /addtask
-command('addtask', (msg) => {
-  const chatId = msg.chat.id;
+// Command: /addtask: a step-by-step form (see addTaskFlow.js) with buttons
+// for who, category, how often and days, and a summary to confirm at the end.
+const flowKeyboard = (buttons) => (buttons?.length
+  ? { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: `at|${b.data}` }))) }
+  : undefined);
+
+function flowContext(userId) {
+  const partnerId = userId === config.users.user1.id ? config.users.user2.id : config.users.user1.id;
+  return {
+    userId,
+    partnerId,
+    partnerName: config.memberName(partnerId),
+    names: { zen: config.users.user1.name, li: config.users.user2.name },
+    today: todayKey,
+    ownerFor: structure.ownerForAssignees,
+    listAreas: structure.listAreas,
+    addArea: structure.addArea,
+    createTask: (t) => createTask(t.name, t.description, t.type, t.schedule, userId, 10, t.assignedTo, { mode: t.mode, area: t.area }),
+  };
+}
+
+async function sendFlowMessages(chatId, messages) {
+  for (const m of messages) {
+    await send(chatId, m.text, { parse_mode: 'HTML', reply_markup: flowKeyboard(m.buttons), disable_web_page_preview: true });
+  }
+}
+
+// One step at a time per person: a double tap on "Create" must not make two tasks.
+const flowBusy = new Set();
+
+async function runAddTask(chatId, userId, input, query) {
+  if (flowBusy.has(userId)) {
+    if (query) bot.answerCallbackQuery(query.id, { text: 'One moment…' }).catch(() => {});
+    return;
+  }
+  flowBusy.add(userId);
+  try {
+    let result;
+    try {
+      result = await addTaskFlow.next(conversationStates[userId], input, flowContext(userId));
+    } catch (err) {
+      console.error(`addtask failed: ${errorText(err)}`);
+      delete conversationStates[userId];
+      if (query) bot.answerCallbackQuery(query.id).catch(() => {});
+      await send(chatId, `❌ Could not save that: ${esc(err.message || 'unknown error')}\nSend /addtask to try again.`, { parse_mode: 'HTML' });
+      return;
+    }
+    if (result.state) conversationStates[userId] = { ...result.state, flow: 'addtask' };
+    else delete conversationStates[userId];
+
+    if (query) {
+      const where = { chat_id: query.message.chat.id, message_id: query.message.message_id };
+      const ignore = (err) => { if (!/not modified/.test(errorText(err))) console.error(`addtask edit failed: ${errorText(err)}`); };
+      if (result.update) {
+        await bot.editMessageText(result.update.text, { ...where, parse_mode: 'HTML', reply_markup: flowKeyboard(result.update.buttons) }).catch(ignore);
+      } else if (result.picked) {
+        await bot.editMessageText(`${esc(query.message.text || '')}\n\n→ <b>${esc(result.picked)}</b>`, { ...where, parse_mode: 'HTML' }).catch(ignore);
+      }
+      bot.answerCallbackQuery(query.id, result.notice ? { text: result.notice } : {}).catch(() => {});
+    }
+    await sendFlowMessages(chatId, result.messages);
+  } finally {
+    flowBusy.delete(userId);
+  }
+}
+
+command('addtask', async (msg) => {
   const userId = msg.from.id.toString();
-  
-  conversationStates[userId] = { step: 'task_name' };
-  
-  bot.sendMessage(chatId, '📝 What should we call this task?\n\nExample: "Morning Prayer", "Workout", "Read for 30 mins"');
+  const { state, messages } = addTaskFlow.start(flowContext(userId));
+  conversationStates[userId] = { ...state, flow: 'addtask' };
+  await sendFlowMessages(msg.chat.id, messages);
 });
 
 // Command: /bulkadd
@@ -404,7 +470,7 @@ command('bulkadd', (msg) => {
 Send tasks in this format (one per line):
 
 \`\`\`
-Name | Description | Type | Time | Days | AssignedTo
+Name | Description | Type | Time | Days | AssignedTo | Category
 \`\`\`
 
 *Format Guide:*
@@ -414,10 +480,11 @@ Name | Description | Type | Time | Days | AssignedTo
 • *Time*: HH:MM format (e.g., 7:00, 14:30) - skip for flexible
 • *Days*: For weekly/custom: Mon,Wed,Fri or M,W,F - For one-time: YYYY-MM-DD - skip for daily/flexible
 • *AssignedTo*: me, partner, both
+• *Category* (optional): an existing one, or a new name to add it
 
 *Examples:*
 
-\`Morning Prayer | Start the day right | daily | 7:00 | skip | both\`
+\`Morning Prayer | Start the day right | daily | 7:00 | skip | both | Bible study\`
 
 \`Gym | Workout session | weekly | 18:00 | Mon,Wed,Fri | me\`
 
@@ -653,6 +720,11 @@ bot.on('message', async (msg) => {
   
   const state = conversationStates[userId];
   if (!state) return;
+
+  if (state.flow === 'addtask') {
+    await runAddTask(chatId, userId, { text }, null);
+    return;
+  }
   
   try {
     switch (state.step) {
@@ -670,7 +742,11 @@ bot.on('message', async (msg) => {
               continue;
             }
             
-            const [name, description, type, time, days, assignedTo] = parts;
+            const [name, description, type, time, days, assignedTo, category = ''] = parts;
+            if (!name) {
+              results.failed.push({ line, reason: 'The task needs a name' });
+              continue;
+            }
             
             // Validate task type
             const validTypes = ['daily', 'weekly', 'custom', 'one-time', 'flexible'];
@@ -699,12 +775,15 @@ bot.on('message', async (msg) => {
             
             // Parse time if not skip
             if (time.toLowerCase() !== 'skip' && taskType !== 'flexible') {
-              const parsedTime = parseTime(time);
+              const parsedTime = addTaskFlow.parseClock(time);
               if (!parsedTime) {
-                results.failed.push({ line, reason: `Invalid time format "${time}" - use HH:MM (e.g., 7:00)` });
+                results.failed.push({ line, reason: `Invalid time "${time}" - use HH:MM (e.g., 7:00) or 7pm` });
                 continue;
               }
-              schedule.time = parsedTime.formatted;
+              schedule.time = parsedTime;
+            } else if (taskType !== 'flexible') {
+              results.failed.push({ line, reason: `${taskType} tasks need a time` });
+              continue;
             }
             
             // Parse days/date based on task type
@@ -722,16 +801,9 @@ bot.on('message', async (msg) => {
               }
             } else if (taskType === 'one-time') {
               if (days.toLowerCase() !== 'skip') {
-                const dateMatch = days.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-                if (!dateMatch) {
-                  results.failed.push({ line, reason: `Invalid date format "${days}" - use YYYY-MM-DD` });
-                  continue;
-                }
-                const [year, month, day] = days.split('-').map(Number);
-                const taskDate = new Date(year, month - 1, day);
-                taskDate.setHours(12, 0, 0, 0);
-                if (isNaN(taskDate.getTime())) {
-                  results.failed.push({ line, reason: `Invalid date "${days}"` });
+                const taskDate = addTaskFlow.parseDay(days, todayKey());
+                if (!taskDate) {
+                  results.failed.push({ line, reason: `Invalid date "${days}" - use YYYY-MM-DD` });
                   continue;
                 }
                 schedule.date = taskDate;
@@ -741,6 +813,12 @@ bot.on('message', async (msg) => {
               }
             }
             
+            // A category that does not exist yet is added for whoever does the task.
+            let area = '';
+            if (category && category.toLowerCase() !== 'skip') {
+              area = (await structure.addArea(structure.ownerForAssignees(assignedToIds), category)).area.area;
+            }
+
             // Create the task
             const task = await createTask(
               name,
@@ -749,30 +827,31 @@ bot.on('message', async (msg) => {
               schedule,
               userId,
               10,
-              assignedToIds
+              assignedToIds,
+              { area }
             );
             
-            results.success.push(task.name);
+            results.success.push(area ? `${task.name} (${area})` : task.name);
           } catch (error) {
             results.failed.push({ line, reason: error.message });
           }
         }
         
-        // Send results
-        let resultMessage = '📊 *Bulk Add Results*\n━━━━━━━━━━━━━━━━\n\n';
+        // Send results (HTML, so names with _ or * cannot break the message)
+        let resultMessage = '📊 <b>Bulk add results</b>\n━━━━━━━━━━━━━━━━\n\n';
         
         if (results.success.length > 0) {
-          resultMessage += `✅ *Successfully Created (${results.success.length}):*\n`;
+          resultMessage += `✅ <b>Created (${results.success.length}):</b>\n`;
           results.success.forEach(name => {
-            resultMessage += `• ${name}\n`;
+            resultMessage += `• ${esc(name)}\n`;
           });
           resultMessage += '\n';
         }
         
         if (results.failed.length > 0) {
-          resultMessage += `❌ *Failed (${results.failed.length}):*\n`;
+          resultMessage += `❌ <b>Not added (${results.failed.length}):</b>\n`;
           results.failed.forEach(({ line, reason }) => {
-            resultMessage += `• ${reason}\n  _${line.substring(0, 50)}${line.length > 50 ? '...' : ''}_\n`;
+            resultMessage += `• ${esc(reason)}\n  <i>${esc(line.substring(0, 50))}${line.length > 50 ? '…' : ''}</i>\n`;
           });
         }
         
@@ -780,222 +859,9 @@ bot.on('message', async (msg) => {
           resultMessage += '⚠️ No valid tasks found. Please check the format and try again.';
         }
         
-        bot.sendMessage(chatId, resultMessage, { parse_mode: 'Markdown' });
+        await send(chatId, resultMessage, { parse_mode: 'HTML' });
         delete conversationStates[userId];
         break;
-        
-      case 'task_name':
-        state.taskData = { name: text };
-        state.step = 'task_description';
-        bot.sendMessage(chatId, '📄 Add a description (or type "skip"):');
-        break;
-        
-      case 'task_description':
-        state.taskData.description = text.toLowerCase() === 'skip' ? '' : text;
-        state.step = 'task_assignment';
-        bot.sendMessage(chatId, '👥 Who should do this task?', {
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '👤 Just me', callback_data: 'assign_me' }],
-              [{ text: '👥 Just my partner', callback_data: 'assign_partner' }],
-              [{ text: '👫 Both of us', callback_data: 'assign_both' }]
-            ]
-          }
-        });
-        break;
-        
-      case 'task_assignment':
-        const assignmentMap = {
-          '1': [userId], // just me
-          '2': [userId === config.users.user1.id ? config.users.user2.id : config.users.user1.id], // just partner
-          '3': [config.users.user1.id, config.users.user2.id] // both
-        };
-        
-        const assignment = assignmentMap[text];
-        if (!assignment) {
-          bot.sendMessage(chatId, '❌ Invalid choice. Please reply with 1, 2, or 3:');
-          return;
-        }
-        
-        state.taskData.assignedTo = assignment;
-        state.step = 'task_type';
-        bot.sendMessage(chatId, '📅 What type of task?', {
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '📅 Daily', callback_data: 'type_daily' }],
-              [{ text: '📆 Weekly', callback_data: 'type_weekly' }],
-              [{ text: '🗓️ Custom', callback_data: 'type_custom' }],
-              [{ text: '📌 One-time', callback_data: 'type_onetime' }],
-              [{ text: '🔄 Flexible', callback_data: 'type_flexible' }]
-            ]
-          }
-        });
-        break;
-        
-      case 'task_type':
-        const typeMap = { '1': 'daily', '2': 'weekly', '3': 'custom', '4': 'one-time', '5': 'flexible' };
-        const taskType = typeMap[text];
-        
-        if (!taskType) {
-          bot.sendMessage(chatId, '❌ Invalid choice. Please reply with 1, 2, 3, 4, or 5:');
-          return;
-        }
-        
-        state.taskData.type = taskType;
-        
-        if (taskType === 'flexible') {
-          // Flexible tasks don't need schedule
-          const task = await createTask(
-            state.taskData.name,
-            state.taskData.description,
-            state.taskData.type,
-            {},
-            userId,
-            10,
-            state.taskData.assignedTo
-          );
-          
-          let confirmMessage = `✅ *Task Created*\n`;
-          confirmMessage += `━━━━━━━━━━━━━━━━\n`;
-          confirmMessage += `*${task.name}*\n`;
-          if (task.description) confirmMessage += `_${task.description}_\n`;
-          confirmMessage += `Type: \`${task.type}\`\n`;
-          confirmMessage += `Assigned: \`${state.taskData.assignedTo.length === 2 ? 'Both' : (state.taskData.assignedTo[0] === config.users.user1.id ? config.users.user1.name : config.users.user2.name)}\`\n`;
-          
-          bot.sendMessage(chatId, confirmMessage, { parse_mode: 'Markdown' });
-          delete conversationStates[userId];
-        } else if (taskType === 'one-time') {
-          state.step = 'task_date';
-          bot.sendMessage(chatId, '📆 What date? (format: YYYY-MM-DD)\n\nExample: "2025-12-25"');
-        } else if (taskType === 'custom') {
-          state.step = 'task_custom_days';
-          bot.sendMessage(chatId, '📅 Which days? Type day abbreviations separated by commas.\n\nExamples:\n• "M,W,F" for Mon, Wed, Fri\n• "M,T,Th" for Mon, Tue, Thu\n\nDay codes: M=Mon, T=Tue, W=Wed, Th=Thu, F=Fri, S=Sat, Su=Sun');
-        } else {
-          state.step = 'task_time';
-          bot.sendMessage(chatId, '⏰ What time should this task be checked?\n\nExample: "7:00" or "14:30"');
-        }
-        break;
-        
-      case 'task_time':
-        const time = parseTime(text);
-        
-        if (!time) {
-          bot.sendMessage(chatId, '❌ Invalid time format. Please use HH:MM format (e.g., "7:00" or "14:30"):');
-          return;
-        }
-        
-        if (!state.taskData.schedule) {
-          state.taskData.schedule = {};
-        }
-        state.taskData.schedule.time = time.formatted;
-        
-        if (state.taskData.type === 'weekly') {
-          state.step = 'task_days';
-          bot.sendMessage(chatId, '📆 Which days? (e.g., "Mon,Wed,Fri" or "1,3,5")\n\n0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat');
-        } else {
-          // Daily or custom task - create immediately with 10 XP
-          const newTask = await createTask(
-            state.taskData.name,
-            state.taskData.description,
-            state.taskData.type,
-            state.taskData.schedule,
-            userId,
-            10,
-            state.taskData.assignedTo
-          );
-          
-          let confirmMessage = `✅ *Task Created*\n`;
-          confirmMessage += `━━━━━━━━━━━━━━━━\n`;
-          confirmMessage += `*${newTask.name}*\n`;
-          if (newTask.description) confirmMessage += `_${newTask.description}_\n\n`;
-          confirmMessage += `Type: \`${newTask.type}\`\n`;
-          if (newTask.schedule.time) confirmMessage += `Time: \`${newTask.schedule.time}\`\n`;
-          if (newTask.schedule.days) {
-            const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-            const dayList = newTask.schedule.days.map(d => dayNames[d]).join(', ');
-            confirmMessage += `Days: \`${dayList}\`\n`;
-          }
-          if (newTask.schedule.date) {
-            confirmMessage += `Date: \`${newTask.schedule.date.toISOString().split('T')[0]}\`\n`;
-          }
-          confirmMessage += `Assigned: \`${state.taskData.assignedTo.length === 2 ? 'Both' : (state.taskData.assignedTo[0] === config.users.user1.id ? config.users.user1.name : config.users.user2.name)}\`\n`;
-          
-          bot.sendMessage(chatId, confirmMessage, { parse_mode: 'Markdown' });
-          delete conversationStates[userId];
-        }
-        break;
-        
-      case 'task_days':
-        const days = parseDays(text);
-        
-        if (!days) {
-          bot.sendMessage(chatId, '❌ Invalid days format. Please try again (e.g., "Mon,Wed,Fri" or "1,3,5"):');
-          return;
-        }
-        
-        state.taskData.schedule.days = days;
-        
-        // Create task with fixed 10 XP
-        const weeklyTask = await createTask(
-          state.taskData.name,
-          state.taskData.description,
-          state.taskData.type,
-          state.taskData.schedule,
-          userId,
-          10,
-          state.taskData.assignedTo
-        );
-        
-        let weeklyMessage = `✅ *Task Created*\n`;
-        weeklyMessage += `━━━━━━━━━━━━━━━━\n\n`;
-        weeklyMessage += `*${weeklyTask.name}*\n`;
-        if (weeklyTask.description) weeklyMessage += `_${weeklyTask.description}_\n`;
-        weeklyMessage += `Type: \`${weeklyTask.type}\`\n`;
-        if (weeklyTask.schedule.time) weeklyMessage += `Time: \`${weeklyTask.schedule.time}\`\n`;
-        if (weeklyTask.schedule.days) {
-          const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-          const dayList = weeklyTask.schedule.days.map(d => dayNames[d]).join(', ');
-          weeklyMessage += `Days: \`${dayList}\`\n`;
-        }
-        weeklyMessage += `Assigned: \`${state.taskData.assignedTo.length === 2 ? 'Both' : (state.taskData.assignedTo[0] === config.users.user1.id ? config.users.user1.name : config.users.user2.name)}\`\n`;
-        
-        bot.sendMessage(chatId, weeklyMessage, { parse_mode: 'Markdown' });
-        delete conversationStates[userId];
-        break;
-        
-      case 'task_custom_days':
-        const customDays = parseCustomDays(text);
-        
-        if (!customDays) {
-          bot.sendMessage(chatId, '❌ Invalid format. Please use day abbreviations like "M,W,F" or "M,T,Th":');
-          return;
-        }
-        
-        state.taskData.schedule = { days: customDays };
-        state.step = 'task_time';
-        bot.sendMessage(chatId, '⏰ What time should this task be checked?\n\nExample: "7:00" or "14:30"');
-        break;
-        
-      case 'task_date':
-        const dateMatch = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (!dateMatch) {
-          bot.sendMessage(chatId, '❌ Invalid date format. Please use YYYY-MM-DD format (e.g., "2025-12-25"):');
-          return;
-        }
-
-        const [year, month, day] = text.split('-').map(Number);
-        const taskDate = new Date(year, month - 1, day);
-        taskDate.setHours(12, 0, 0, 0); // Set to noon to avoid timezone issues
-        if (isNaN(taskDate.getTime())) {
-          bot.sendMessage(chatId, '❌ Invalid date. Please use a valid date in YYYY-MM-DD format:');
-          return;
-        }
-
-        state.taskData.schedule = { date: taskDate };
-        state.step = 'task_time';
-        bot.sendMessage(chatId, '⏰ What time should this task be checked?\n\nExample: "7:00" or "14:30"');
-        break;
-
         
       case 'delete_task': {
         const { getTaskById: findTask } = require('./services/taskService');
@@ -1188,104 +1054,23 @@ bot.on('callback_query', async (query) => {
     return;
   }
   
-  // Handle task assignment buttons
-  if (data.startsWith('assign_')) {
-    const state = conversationStates[userId];
-    if (!state) {
-      bot.answerCallbackQuery(query.id, { text: 'Session expired. Please start over with /addtask' });
+  // The /addtask form's buttons.
+  if (data.startsWith('at|')) {
+    if (conversationStates[userId]?.flow !== 'addtask') {
+      bot.answerCallbackQuery(query.id, { text: 'That form has ended. Send /addtask to start a new one.', show_alert: true }).catch(() => {});
+      bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: query.message.message_id }).catch(() => {});
       return;
     }
-    
-    const assignmentMap = {
-      'assign_me': [userId],
-      'assign_partner': [userId === config.users.user1.id ? config.users.user2.id : config.users.user1.id],
-      'assign_both': [config.users.user1.id, config.users.user2.id]
-    };
-    
-    state.taskData.assignedTo = assignmentMap[data];
-    state.step = 'task_type';
-    
-    bot.editMessageText('✓ Assignment set!', {
-      chat_id: chatId,
-      message_id: query.message.message_id
-    });
-    
-    bot.sendMessage(chatId, '📅 What type of task?', {
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '📅 Daily', callback_data: 'type_daily' }],
-          [{ text: '📆 Weekly', callback_data: 'type_weekly' }],
-          [{ text: '🗓️ Custom', callback_data: 'type_custom' }],
-          [{ text: '📌 One-time', callback_data: 'type_onetime' }],
-          [{ text: '🔄 Flexible', callback_data: 'type_flexible' }]
-        ]
-      }
-    });
-    
-    bot.answerCallbackQuery(query.id);
+    await runAddTask(chatId, userId, { button: data.slice(3) }, query);
     return;
   }
-  
-  // Handle task type buttons
-  if (data.startsWith('type_')) {
-    const state = conversationStates[userId];
-    if (!state) {
-      bot.answerCallbackQuery(query.id, { text: 'Session expired. Please start over with /addtask' });
-      return;
-    }
-    
-    const typeMap = {
-      'type_daily': 'daily',
-      'type_weekly': 'weekly',
-      'type_custom': 'custom',
-      'type_onetime': 'one-time',
-      'type_flexible': 'flexible'
-    };
-    
-    const taskType = typeMap[data];
-    state.taskData.type = taskType;
-    
-    bot.editMessageText('✓ Task type selected!', {
-      chat_id: chatId,
-      message_id: query.message.message_id
-    });
-    
-    if (taskType === 'flexible') {
-      const task = await createTask(
-        state.taskData.name,
-        state.taskData.description,
-        state.taskData.type,
-        {},
-        userId,
-        10,
-        state.taskData.assignedTo
-      );
-      
-      let confirmMessage = `✅ *Task Created*\n`;
-      confirmMessage += `━━━━━━━━━━━━━━━━\n`;
-      confirmMessage += `*${task.name}*\n`;
-      if (task.description) confirmMessage += `_${task.description}_\n`;
-      confirmMessage += `Type: \`${task.type}\`\n`;
-      confirmMessage += `Assigned: \`${state.taskData.assignedTo.length === 2 ? 'Both' : (state.taskData.assignedTo[0] === config.users.user1.id ? config.users.user1.name : config.users.user2.name)}\`\n\n`;
-      confirmMessage += `[View Dashboard](${websiteUrl})`;
-      
-      bot.sendMessage(chatId, confirmMessage, { parse_mode: 'Markdown' });
-      delete conversationStates[userId];
-    } else if (taskType === 'one-time') {
-      state.step = 'task_date';
-      bot.sendMessage(chatId, '📆 What date? (format: YYYY-MM-DD)\n\nExample: \"2025-12-25\"');
-    } else if (taskType === 'custom') {
-      state.step = 'task_custom_days';
-      bot.sendMessage(chatId, '📅 Which days? Type day abbreviations separated by commas.\n\nExamples:\n• "M,W,F" for Mon, Wed, Fri\n• "M,T,Th" for Mon, Tue, Thu\n\nDay codes: M=Mon, T=Tue, W=Wed, Th=Thu, F=Fri, S=Sat, Su=Sun');
-    } else {
-      state.step = 'task_time';
-      bot.sendMessage(chatId, '⏰ What time should this task be checked?\n\nExample: \"7:00\" or \"14:30\"');
-    }
-    
-    bot.answerCallbackQuery(query.id);
+
+  // Buttons from the add-task form before it had categories.
+  if (data.startsWith('assign_') || data.startsWith('type_')) {
+    bot.answerCallbackQuery(query.id, { text: 'That form is out of date. Send /addtask to start again.', show_alert: true }).catch(() => {});
     return;
   }
-  
+
   // Delete confirmation: deltask|<taskId> or deltask|no
   if (data.startsWith('deltask|')) {
     const id = data.slice('deltask|'.length);

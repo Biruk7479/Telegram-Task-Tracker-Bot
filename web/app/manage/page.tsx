@@ -220,6 +220,7 @@ export default function ManageTasksPage() {
               tasks={tasks}
               currentUserId={getCurrentUserId()}
               partnerUserId={getPartnerUserId()}
+              zenUserId={ZEN_ID}
               onTaskCreated={fetchTasks}
               onTaskUpdated={fetchTasks}
               onTaskDeleted={fetchTasks}

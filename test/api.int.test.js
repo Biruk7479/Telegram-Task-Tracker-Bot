@@ -33,6 +33,9 @@ test('api', { skip }, async (t) => {
   };
 
   const login = async (password) => (await call('POST', '/api/auth/login', { password })).body;
+  // The login limiter allows 10 tries per 15 minutes; later tests reuse a token.
+  const tokens = {};
+  const loginOnce = async (password) => (tokens[password] ??= await login(password));
 
   await t.test('login gives each member their own token', async () => {
     assert.equal((await call('POST', '/api/auth/login', { password: 'nope' })).status, 401);
@@ -49,7 +52,7 @@ test('api', { skip }, async (t) => {
     assert.equal((await call('POST', '/api/tasks', task)).status, 401);
     assert.equal((await call('POST', '/api/tasks', task, 'forged.token')).status, 401);
 
-    const { token } = await login('zen-pass');
+    const { token } = await loginOnce('zen-pass');
     const created = await call('POST', '/api/tasks', task, token);
     assert.equal(created.status, 201);
     assert.equal(created.body.createdBy, ZEN, 'creator comes from the token, not the body');
@@ -59,20 +62,20 @@ test('api', { skip }, async (t) => {
   });
 
   await t.test('rejects invalid input', async () => {
-    const { token } = await login('zen-pass');
+    const { token } = await loginOnce('zen-pass');
     assert.equal((await call('POST', '/api/tasks', { name: 'x', type: 'weekly', schedule: { time: '9:00' } }, token)).status, 400);
     assert.equal((await call('POST', '/api/tasks', { name: 'x', type: 'daily', assignedTo: ['999'] }, token)).status, 400);
     assert.equal((await call('POST', '/api/occurrences/mark', { taskId, action: 'explode' }, token)).status, 400);
   });
 
   await t.test('you can only mark your own tasks', async () => {
-    const { token } = await login('lily-pass');
+    const { token } = await loginOnce('lily-pass');
     const res = await call('POST', `/api/tasks/${taskId}/complete`, { userId: ZEN, completed: true }, token);
     assert.equal(res.status, 403);
   });
 
   await t.test('counter progress shows up on the board for both members', async () => {
-    const { token } = await login('lily-pass');
+    const { token } = await loginOnce('lily-pass');
     const res = await call('POST', '/api/occurrences/mark', { taskId, action: 'progress' }, token);
     assert.equal(res.status, 200);
     assert.equal(res.body.occurrence.progress, 1);
@@ -94,8 +97,8 @@ test('api', { skip }, async (t) => {
 
   await t.test('goals take contributions from either member', async () => {
     const goal = await models.Goal.create({ name: 'Savings (combined)', target: 50000, unit: 'ETB' });
-    const zen = await login('zen-pass');
-    const lily = await login('lily-pass');
+    const zen = await loginOnce('zen-pass');
+    const lily = await loginOnce('lily-pass');
     await call('POST', `/api/goals/${goal._id}/contribute`, { amount: 1500 }, zen.token);
     const res = await call('POST', `/api/goals/${goal._id}/contribute`, { amount: 500, note: 'tips' }, lily.token);
     assert.equal(res.body.current, 2000);
@@ -118,7 +121,7 @@ test('api', { skip }, async (t) => {
       { owner: 'zen', area: 'PMS', items: [] },
     ];
     assert.equal((await call('PUT', '/api/structure', plan)).status, 401);
-    const { token } = await login('lily-pass');
+    const { token } = await loginOnce('lily-pass');
     assert.equal((await call('PUT', '/api/structure', [{ owner: 'nobody', area: 'x' }], token)).status, 400);
     assert.equal((await call('PUT', '/api/structure', [{ owner: 'li', area: '' }], token)).status, 400);
     assert.equal((await call('PUT', '/api/structure', [], token)).status, 400);
@@ -138,6 +141,84 @@ test('api', { skip }, async (t) => {
     assert.equal((await call('GET', '/api/structure')).body.length, 1);
   });
 
+  await t.test('categories: add one, no duplicates, and tasks can name new ones', async () => {
+    assert.equal((await call('POST', '/api/structure/areas', { owner: 'zen', area: 'Gheero' })).status, 401);
+    const { token } = await loginOnce('zen-pass');
+    const first = await call('POST', '/api/structure/areas', { owner: 'zen', area: '  Gheero ' }, token);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.area, 'Gheero');
+    const again = await call('POST', '/api/structure/areas', { owner: 'ZEN', area: 'gheero' }, token);
+    assert.equal(again.status, 200, 'same name in another case is the same category');
+    assert.equal(again.body._id, first.body._id);
+    assert.equal((await call('POST', '/api/structure/areas', { owner: 'nobody', area: 'x' }, token)).status, 400);
+    assert.equal((await call('POST', '/api/structure/areas', { owner: 'li', area: '   ' }, token)).status, 400);
+    assert.equal((await call('POST', '/api/structure/areas', { owner: 'li', area: 'x'.repeat(41) }, token)).status, 400);
+
+    // A task for Lily alone with a category nobody made yet adds it to her list.
+    const startDate = require('../bot/utils/time').todayKey();
+    const made = await call('POST', '/api/tasks', { name: 'Gym', type: 'weekly', schedule: { time: '7:00', days: [1, 3] }, assignedTo: [LILY], area: 'Fitness', startDate }, token);
+    assert.equal(made.status, 201);
+    assert.equal(made.body.area, 'Fitness');
+    // Editing it to a shared task with another new category adds that one as shared.
+    const edited = await call('PUT', `/api/tasks/${made.body._id}`, { assignedTo: [ZEN, LILY], area: 'Health' }, token);
+    assert.equal(edited.status, 200);
+    const areas = (await call('GET', '/api/structure')).body.map((a) => `${a.owner}:${a.area}`);
+    assert.ok(areas.includes('zen:Gheero'));
+    assert.ok(areas.includes('li:Fitness'));
+    assert.ok(areas.includes('lizen:Health'));
+    assert.equal(areas.filter((a) => a === 'zen:Gheero').length, 1);
+    await call('DELETE', `/api/tasks/${made.body._id}`, null, token);
+  });
+
+  await t.test('tasks that could never be scheduled are refused', async () => {
+    const { token } = await loginOnce('zen-pass');
+    const bad = [
+      { name: '   ', type: 'daily', schedule: { time: '9:00' } },
+      { name: 'x', type: 'weekly', schedule: { time: '9:00', days: [] } },
+      { name: 'x', type: 'daily', schedule: { time: '24:00' } },
+      { name: 'x', type: 'one-time', schedule: { time: '9:00', date: '2026-02-31' } },
+      { name: 'x', type: 'one-time', schedule: { time: '9:00' } },
+    ];
+    for (const body of bad) assert.equal((await call('POST', '/api/tasks', body, token)).status, 400, JSON.stringify(body));
+    const once = await call('POST', '/api/tasks', { name: 'Visa', type: 'one-time', schedule: { time: '9:00', date: '2027-01-10' } }, token);
+    assert.equal(once.status, 201);
+    // Editing keeps working with the stored date (a Date object on the server).
+    assert.equal((await call('PUT', `/api/tasks/${once.body._id}`, { schedule: { time: '10:00' } }, token)).status, 200);
+    await call('DELETE', `/api/tasks/${once.body._id}`, null, token);
+  });
+
+  await t.test('the bot form saves a real task with its new category', async () => {
+    const flow = require('../bot/addTaskFlow');
+    const structure = require('../bot/services/structureService');
+    const { createTask } = require('../bot/services/taskService');
+    const { todayKey } = require('../bot/utils/time');
+    const ctx = {
+      userId: ZEN, partnerId: LILY, partnerName: 'Lily', names: { zen: 'Zen', li: 'Lily' },
+      today: todayKey, ownerFor: structure.ownerForAssignees, listAreas: structure.listAreas, addArea: structure.addArea,
+      createTask: (x) => createTask(x.name, x.description, x.type, x.schedule, ZEN, 10, x.assignedTo, { mode: x.mode, area: x.area }),
+    };
+    let { state } = flow.start(ctx);
+    let r;
+    for (const step of [
+      { text: 'Bot-made task' }, { button: 'skip' }, { button: 'who|both' }, { button: 'mode|pooled' },
+      { button: 'cat|new' }, { text: 'Weekend plans' }, { button: 'kind|daily' }, { text: '23:59' }, { button: 'ok|yes' },
+    ]) {
+      r = await flow.next(state, step, ctx);
+      state = r.state;
+    }
+    assert.equal(state, null);
+    const task = await models.Task.findById(r.created._id).lean();
+    assert.equal(task.area, 'Weekend plans');
+    assert.equal(task.mode, 'pooled');
+    assert.deepEqual(task.assignedTo, [ZEN, LILY]);
+    assert.equal(task.schedule.time, '23:59');
+    assert.ok(await models.Structure.findOne({ owner: 'lizen', area: 'Weekend plans' }));
+    // It is on today's list for both of you straight away.
+    const today = (await call('GET', '/api/board')).body;
+    for (const m of today.members) assert.ok(m.items.some((o) => o.taskName === 'Bot-made task'), m.name);
+    await models.Task.updateOne({ _id: task._id }, { active: false });
+  });
+
   await t.test('calendar keeps the shape the website reads, plus status', async () => {
     const [year, month] = require('../bot/utils/time').todayKey().split('-').map(Number);
     const res = await call('GET', `/api/calendar/${LILY}?year=${year}&month=${month}`);
@@ -153,7 +234,7 @@ test('api', { skip }, async (t) => {
     assert.deepEqual(first.owed, []);
 
     assert.equal((await call('POST', '/api/dares', { text: 'Sing in the rain' })).status, 401, 'writing needs a login');
-    const { token } = await login('lily-pass');
+    const { token } = await loginOnce('lily-pass');
     assert.equal((await call('POST', '/api/dares', { text: '   ' }, token)).status, 400);
     const added = await call('POST', '/api/dares', { text: '  Sing   in the rain ' }, token);
     assert.equal(added.status, 201);

@@ -65,6 +65,7 @@ export interface Task {
   active: boolean;
   createdBy: string;
   assignedTo?: string[]; // Array of user IDs
+  area?: string; // category; the server adds a new name to the right list
 }
 
 export interface Completion {
@@ -283,6 +284,7 @@ export const apiService = {
     createdBy: string;
     assignedTo?: string[];
     xpReward?: number;
+    area?: string;
   }): Promise<Task> => {
     const response = await api.post('/api/tasks', taskData);
     return response.data;
