@@ -1,6 +1,7 @@
 // App-wide state: who is logged in and the current board. The board refreshes
-// every minute while the app is open and whenever it comes back to the
-// foreground; marks are applied optimistically, then confirmed by the server.
+// every two minutes while the app is on screen (never in the background) and
+// whenever it comes back to the foreground; marks are applied optimistically,
+// then confirmed by the server.
 import * as Haptics from 'expo-haptics';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -93,7 +94,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session) return;
     const first = setTimeout(refresh, 0); // after this render, not inside it
-    const timer = setInterval(refresh, 60_000);
+    // Android can keep JS timers running while the app sits in the background;
+    // the widgets and reminders look after themselves then.
+    const timer = setInterval(() => { if (AppState.currentState === 'active') refresh(); }, 120_000);
     const sub = AppState.addEventListener('change', (state) => state === 'active' && refresh());
     return () => {
       clearTimeout(first);

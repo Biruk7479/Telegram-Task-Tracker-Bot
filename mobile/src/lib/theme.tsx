@@ -3,7 +3,7 @@
 // colors follow the website: Zen blue, Lily green.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Appearance, useColorScheme } from 'react-native';
+import { Appearance, Platform, useColorScheme } from 'react-native';
 import type { DayState } from './types';
 
 // Translucent colors for the home-screen widgets, in the exact form the widget
@@ -122,15 +122,20 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 // glass styles, since home-screen widgets cannot blur).
 export type SurfaceStyle = 'solid' | 'glass' | 'blur';
 
+// Live blur needs Android 12 or newer; before that it would only cost work
+// for no blur, so those phones use clear glass instead.
+export const BLUR_SUPPORTED = Platform.OS !== 'android' || Number(Platform.Version) >= 31;
+const DEFAULT_SURFACE: SurfaceStyle = BLUR_SUPPORTED ? 'blur' : 'glass';
+
 const THEME_KEY = 'lizen.theme';
 const STYLE_KEY = 'lizen.style';
 
 export async function loadSurfaceStyle(): Promise<SurfaceStyle> {
   try {
     const v = await AsyncStorage.getItem(STYLE_KEY);
-    return v === 'solid' || v === 'glass' ? v : 'blur';
+    return v === 'solid' || v === 'glass' ? v : DEFAULT_SURFACE;
   } catch {
-    return 'blur';
+    return DEFAULT_SURFACE;
   }
 }
 
@@ -149,13 +154,13 @@ const ThemeContext = createContext<{
 }>({
   mode: 'system',
   setMode: () => {},
-  surface: 'blur',
+  surface: DEFAULT_SURFACE,
   setSurface: () => {},
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>('system');
-  const [surface, setSurfaceState] = useState<SurfaceStyle>('blur');
+  const [surface, setSurfaceState] = useState<SurfaceStyle>(DEFAULT_SURFACE);
 
   useEffect(() => {
     loadThemeMode().then((m) => {
@@ -165,7 +170,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     loadSurfaceStyle().then(setSurfaceState);
   }, []);
 
-  const setSurface = useCallback((v: SurfaceStyle) => {
+  const setSurface = useCallback((wanted: SurfaceStyle) => {
+    const v = wanted === 'blur' && !BLUR_SUPPORTED ? 'glass' : wanted;
     setSurfaceState(v);
     AsyncStorage.setItem(STYLE_KEY, v).catch(() => {});
   }, []);

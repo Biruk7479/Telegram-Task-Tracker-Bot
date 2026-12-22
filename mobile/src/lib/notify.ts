@@ -3,7 +3,10 @@
 //   (none for anything already ticked today),
 // - an evening nudge and a last call before 06:00 while today still has open tasks,
 // - your partner's ticks, noticed whenever the app or the widgets sync.
-// Re-planned on every sync; a signature check avoids rescheduling when nothing changed.
+// Re-planned on every sync, cheaply: the task list is cached for 30 minutes
+// (dropped whenever a task is added, edited or removed here, or the board
+// shows a task the cache does not know), and only reminders that changed are
+// cancelled or scheduled, instead of clearing and re-adding all of them.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -16,6 +19,8 @@ const PREFS_KEY = 'lizen.notify';
 const PLAN_KEY = 'lizen.notifyPlan';
 const SEEN_KEY = 'lizen.feedSeen';
 const ASKED_KEY = 'lizen.notifyAsked';
+const TASKS_KEY = 'lizen.tasksCache';
+const TASKS_TTL = 30 * 60_000;
 const ZONE = '+03:00'; // Addis Ababa, no daylight saving
 
 export interface NotifyPrefs {
@@ -47,14 +52,19 @@ Notifications.setNotificationHandler({
   }),
 });
 
+let channelsMade = false;
+
 async function ready(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
-  await Notifications.setNotificationChannelAsync('reminders', {
-    name: 'Task reminders', importance: AndroidImportance.HIGH,
-  });
-  await Notifications.setNotificationChannelAsync('activity', {
-    name: 'Partner activity', importance: AndroidImportance.DEFAULT,
-  });
+  if (!channelsMade) {
+    await Notifications.setNotificationChannelAsync('reminders', {
+      name: 'Task reminders', importance: AndroidImportance.HIGH,
+    });
+    await Notifications.setNotificationChannelAsync('activity', {
+      name: 'Partner activity', importance: AndroidImportance.DEFAULT,
+    });
+    channelsMade = true;
+  }
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
   // Ask once, and only while the app is on screen (the widget task runs in the background).
@@ -138,14 +148,52 @@ function plan(board: Board, tasks: Task[], meId: string, prefs: NotifyPrefs, now
   return out.sort((a, b) => a.when - b.when).slice(0, 60);
 }
 
-async function syncReminders(session: Session, board: Board, prefs: NotifyPrefs) {
+/** Call after adding, editing or removing a task so reminders follow at once. */
+export const forgetTasks = () => AsyncStorage.removeItem(TASKS_KEY).catch(() => {});
+
+async function tasksFor(session: Session, board: Board): Promise<Task[]> {
+  try {
+    const raw = await AsyncStorage.getItem(TASKS_KEY);
+    const cached = raw ? (JSON.parse(raw) as { at: number; user: string; tasks: Task[] }) : null;
+    if (cached && cached.user === session.user.telegramId && Date.now() - cached.at < TASKS_TTL) {
+      const known = new Set(cached.tasks.map((t) => t._id));
+      const all = board.members.flatMap((m) => [...m.items, ...m.yesterdayPending]);
+      if (all.every((o) => known.has(o.taskId))) return cached.tasks;
+    }
+  } catch {
+    // fall through to a fresh copy
+  }
   const tasks = await fetchTasks(session);
+  await AsyncStorage.setItem(TASKS_KEY, JSON.stringify({ at: Date.now(), user: session.user.telegramId, tasks }));
+  return tasks;
+}
+
+const keyOf = (p: Planned) => `${p.when}|${p.title}|${p.body}|${p.channel}`;
+
+async function syncReminders(session: Session, board: Board, prefs: NotifyPrefs) {
+  const tasks = await tasksFor(session, board);
   const planned = plan(board, tasks, session.user.telegramId, prefs, Date.now());
-  const signature = JSON.stringify(planned.map((p) => [p.id, p.when, p.body]));
+  const wanted = new Map(planned.map((p) => [p.id, keyOf(p)]));
+  const signature = JSON.stringify([...wanted]);
   if ((await AsyncStorage.getItem(PLAN_KEY)) === signature) return;
 
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  // What is scheduled now, and how it was scheduled last time.
+  let before: Record<string, string> = {};
+  try {
+    before = JSON.parse((await AsyncStorage.getItem(PLAN_KEY)) || '[]').reduce(
+      (acc: Record<string, string>, [id, key]: [string, string]) => ({ ...acc, [id]: key }), {});
+  } catch {
+    before = {};
+  }
+  const scheduled = new Set((await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier));
+
+  // Drop what is no longer wanted or has changed (reminders that already fired
+  // are gone from `scheduled` by themselves); partner pings are never scheduled ahead.
+  for (const id of scheduled) {
+    if (wanted.get(id) !== before[id]) await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+  }
   for (const p of planned) {
+    if (scheduled.has(p.id) && before[p.id] === keyOf(p)) continue;
     await Notifications.scheduleNotificationAsync({
       identifier: p.id,
       content: { title: p.title, body: p.body },

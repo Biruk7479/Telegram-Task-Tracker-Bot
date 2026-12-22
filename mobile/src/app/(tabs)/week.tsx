@@ -9,7 +9,7 @@ import { Bar, Button, Card, Chip, T } from '../../components/ui';
 import { fetchWeek } from '../../lib/api';
 import { loadNotifyPrefs, saveNotifyPrefs, type NotifyPrefs } from '../../lib/notify';
 import { useStore } from '../../lib/store';
-import { memberColor, type as size, usePalette, useThemeMode, type SurfaceStyle, type ThemeMode } from '../../lib/theme';
+import { BLUR_SUPPORTED, memberColor, type as size, usePalette, useThemeMode, type SurfaceStyle, type ThemeMode } from '../../lib/theme';
 import type { WeekReport } from '../../lib/types';
 
 export default function WeekScreen() {
@@ -125,7 +125,8 @@ export default function WeekScreen() {
           </View>
           <T size={size.sm} bold style={{ marginTop: 4 }}>Style</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {([['solid', '▢ Solid'], ['glass', '◇ Glass'], ['blur', '❄ Frosted blur']] as [SurfaceStyle, string][]).map(([v, label]) => (
+            {([['solid', '▢ Solid'], ['glass', '◇ Glass'], ['blur', '❄ Frosted blur']] as [SurfaceStyle, string][])
+              .filter(([v]) => v !== 'blur' || BLUR_SUPPORTED).map(([v, label]) => (
               <Chip
                 key={v}
                 label={label}
@@ -137,7 +138,9 @@ export default function WeekScreen() {
               />
             ))}
           </View>
-          <T size={size.xs} muted>The app and your home-screen widgets both follow these. Widgets can’t blur, so Glass and Frosted blur both look like clear glass there.</T>
+          <T size={size.xs} muted>{BLUR_SUPPORTED
+            ? 'The app and your home-screen widgets both follow these. Widgets can’t blur, so Glass and Frosted blur both look like clear glass there.'
+            : 'The app and your home-screen widgets both follow these. Frosted blur needs Android 12 or newer. Solid is the lightest on the phone.'}</T>
         </Card>
 
         {notify ? (

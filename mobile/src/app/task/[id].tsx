@@ -1,10 +1,12 @@
-// Create or edit a task. Areas come from the notebook structure: shared tasks
-// pick from the shared (Lizen) areas, personal ones from that person's areas.
+// Create or edit a task. Categories (the notebook's areas) follow who does
+// it: shared tasks pick from the shared (Lizen) list, personal ones from that
+// person's list, and "＋ New category" adds one to that list on the server.
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Button, Chip, T } from '../../components/ui';
-import { createTask, deleteTask, fetchStructure, fetchTasks, updateTask, type TaskInput } from '../../lib/api';
+import { addCategory, createTask, deleteTask, fetchStructure, fetchTasks, updateTask, type TaskInput } from '../../lib/api';
+import { forgetTasks } from '../../lib/notify';
 import { useStore } from '../../lib/store';
 import { memberColor, type as size, usePalette } from '../../lib/theme';
 import type { Owner, StructureArea, Task } from '../../lib/types';
@@ -17,6 +19,14 @@ const KINDS: [Kind, string][] = [['daily', 'Every day'], ['weekly', 'Some days']
 
 const TIME_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CATEGORY = 40;
+
+// A real calendar day, so 2026-02-31 is refused instead of rolling over.
+const isRealDate = (key: string) => {
+  if (!DATE_RE.test(key)) return false;
+  const d = new Date(`${key}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === key;
+};
 
 export default function TaskForm() {
   const p = usePalette();
@@ -40,6 +50,8 @@ export default function TaskForm() {
   const [item, setItem] = useState('');
   const [busy, setBusy] = useState(false);
   const [original, setOriginal] = useState<Task | null>(null);
+  const [newCategory, setNewCategory] = useState<string | null>(null); // null: the input is closed
+  const [addingCategory, setAddingCategory] = useState(false);
 
   const meId = session?.user.telegramId ?? '';
   const members = board?.members ?? [];
@@ -73,13 +85,43 @@ export default function TaskForm() {
 
   const areaOwner: Owner = who === 'both' ? 'lizen' : ownerOf(who === 'me' ? meId : partnerId);
   const areas = structure.filter((s) => s.owner === areaOwner);
+  // A task saved with a category that is not on this list (e.g. it moved
+  // owner) still shows it, so editing never drops it by surprise.
+  const shownAreas = area && !areas.some((a) => a.area === area) ? [...areas, { owner: areaOwner, area, items: [] }] : areas;
   const items = areas.find((a) => a.area === area)?.items ?? [];
+  const whoseCategories = who === 'both' ? 'Shared' : who === 'me' ? 'Your' : `${members.find((m) => m.userId === partnerId)?.name ?? 'Partner'}’s`;
+
+  const saveCategory = async () => {
+    const typed = (newCategory ?? '').replace(/\s+/g, ' ').trim();
+    if (!session || !typed) return;
+    const same = areas.find((a) => a.area.toLowerCase() === typed.toLowerCase());
+    if (same) {
+      setArea(same.area);
+      setItem('');
+      setNewCategory(null);
+      return;
+    }
+    setAddingCategory(true);
+    try {
+      const added = await addCategory(session, areaOwner, typed);
+      setStructure((list) => (list.some((a) => a.owner === added.owner && a.area === added.area) ? list : [...list, added]));
+      setArea(added.area);
+      setItem('');
+      setNewCategory(null);
+    } catch (err) {
+      Alert.alert('Could not add the category', err instanceof Error ? err.message : '');
+    } finally {
+      setAddingCategory(false);
+    }
+  };
 
   const problem = (() => {
     if (!name.trim()) return 'Give it a name';
+    if (who !== 'me' && !partnerId) return 'Still loading your partner — pull to refresh on the Board';
     if (kind !== 'flexible' && !TIME_RE.test(time)) return 'Time must look like 07:30';
     if (kind === 'weekly' && days.length === 0) return 'Pick at least one day';
-    if (kind === 'one-time' && !DATE_RE.test(date)) return 'Date must look like 2026-10-25';
+    if (kind === 'one-time' && !isRealDate(date)) return 'Date must be a real day like 2026-10-25';
+    if (kind === 'one-time' && isNew && board?.today && date < board.today) return 'That day has already passed';
     if (!(Number(target) >= 1)) return 'Target must be 1 or more';
     return null;
   })();
@@ -98,7 +140,7 @@ export default function TaskForm() {
     if (nextWho !== whoOf(t.assignedTo)) out.push(`Who: ${whoOf(t.assignedTo)} → ${nextWho}`);
     if (who === 'both' && mode !== (t.mode ?? 'each')) out.push(mode === 'pooled' ? 'Now done together (one result)' : 'Now each of you does it');
     if (Number(target) !== (t.target ?? 1) || unit.trim() !== (t.unit ?? '')) out.push(`Amount: ${t.target ?? 1} ${t.unit ?? ''} → ${target} ${unit.trim()}`.trim());
-    if (area !== (t.area ?? '') || item !== (t.item ?? '')) out.push(`Area: ${[area, item].filter(Boolean).join(' · ') || 'none'}`);
+    if (area !== (t.area ?? '') || item !== (t.item ?? '')) out.push(`Category: ${[area, item].filter(Boolean).join(' · ') || 'none'}`);
     if (description !== (t.description ?? '')) out.push('Notes changed');
     return out;
   };
@@ -127,6 +169,7 @@ export default function TaskForm() {
     try {
       if (isNew) await createTask(session, { ...body, type: kind });
       else await updateTask(session, id, body);
+      await forgetTasks(); // reminders pick up the change on this refresh
       await refresh();
       router.back();
     } catch (err) {
@@ -142,7 +185,13 @@ export default function TaskForm() {
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive', onPress: async () => {
-          await deleteTask(session, id);
+          try {
+            await deleteTask(session, id);
+          } catch (err) {
+            Alert.alert('Could not delete', err instanceof Error ? err.message : '');
+            return;
+          }
+          await forgetTasks();
           await refresh();
           router.back();
         },
@@ -163,9 +212,9 @@ export default function TaskForm() {
 
         <T size={size.sm} muted>Who</T>
         <View style={styles.wrap}>
-          <Chip label="Me" active={who === 'me'} onPress={() => { setWho('me'); setArea(''); }} color={memberColor(p, members.findIndex((m) => m.userId === meId))} />
-          <Chip label={members.find((m) => m.userId === partnerId)?.name ?? 'Partner'} active={who === 'partner'} onPress={() => { setWho('partner'); setArea(''); }} color={memberColor(p, members.findIndex((m) => m.userId === partnerId))} />
-          <Chip label="Both" active={who === 'both'} onPress={() => { setWho('both'); setArea(''); }} />
+          <Chip label="Me" active={who === 'me'} onPress={() => { setWho('me'); setArea(''); setNewCategory(null); }} color={memberColor(p, members.findIndex((m) => m.userId === meId))} />
+          <Chip label={members.find((m) => m.userId === partnerId)?.name ?? 'Partner'} active={who === 'partner'} onPress={() => { setWho('partner'); setArea(''); setNewCategory(null); }} color={memberColor(p, members.findIndex((m) => m.userId === partnerId))} />
+          <Chip label="Both" active={who === 'both'} onPress={() => { setWho('both'); setArea(''); setNewCategory(null); }} />
         </View>
         {who === 'both' ? (
           <>
@@ -177,18 +226,32 @@ export default function TaskForm() {
           </>
         ) : null}
 
-        {areas.length ? (
-          <>
-            <T size={size.sm} muted>Area</T>
-            <View style={styles.wrap}>
-              {areas.map((a) => <Chip key={a.area} label={a.area} active={area === a.area} onPress={() => { setArea(area === a.area ? '' : a.area); setItem(''); }} />)}
-            </View>
-            {items.length ? (
-              <View style={styles.wrap}>
-                {items.map((i) => <Chip key={i} label={i} active={item === i} onPress={() => setItem(item === i ? '' : i)} />)}
-              </View>
-            ) : null}
-          </>
+        <T size={size.sm} muted>Category <T size={size.xs} muted>· {whoseCategories} list, optional</T></T>
+        <View style={styles.wrap}>
+          {shownAreas.map((a) => <Chip key={a.area} label={a.area} active={area === a.area} onPress={() => { setArea(area === a.area ? '' : a.area); setItem(''); }} />)}
+          {newCategory === null ? <Chip label="＋ New category" active={false} onPress={() => setNewCategory('')} /> : null}
+        </View>
+        {newCategory !== null ? (
+          <View style={[styles.wrap, { gap: 8 }]}>
+            <TextInput
+              value={newCategory}
+              onChangeText={setNewCategory}
+              placeholder="New category name"
+              placeholderTextColor={p.muted}
+              maxLength={MAX_CATEGORY}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={saveCategory}
+              style={[input, { flex: 1 }]}
+            />
+            <Button label={addingCategory ? 'Adding…' : 'Add'} onPress={saveCategory} disabled={!newCategory.trim() || addingCategory} style={{ height: 48 }} />
+            <Chip label="Cancel" active={false} onPress={() => setNewCategory(null)} />
+          </View>
+        ) : null}
+        {items.length ? (
+          <View style={styles.wrap}>
+            {items.map((i) => <Chip key={i} label={i} active={item === i} onPress={() => setItem(item === i ? '' : i)} />)}
+          </View>
         ) : null}
 
         <T size={size.sm} muted>When</T>

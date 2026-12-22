@@ -65,6 +65,17 @@ const nowSinceDayStart = () => {
   return (d.getHours() * 60 + d.getMinutes() - DAY_START_MIN + 1440) % 1440;
 };
 
+// What the clock adds to a widget: which open tasks are overdue (drawn
+// differently) changes as their times pass. Part of the redraw signature.
+export const clockKey = (data: WidgetData) => {
+  const now = nowSinceDayStart();
+  const today = data.board?.today ?? '';
+  const passed = (data.board?.members ?? []).flatMap((m) => [...m.items, ...m.yesterdayPending])
+    .filter((o) => o.status === 'pending' && (o.date < today || (!!o.time && sinceDayStart(o.time) < now)))
+    .length;
+  return `${today}|${passed}`;
+};
+
 const dateLabel = (dateKey: string) => {
   const d = new Date(`${dateKey}T00:00:00Z`);
   return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;

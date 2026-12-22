@@ -3,7 +3,7 @@
     "name": "Lizen",
     "slug": "lizen-tracker",
     "scheme": "lizen",
-    "version": "1.2.7",
+    "version": "1.2.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -19,7 +19,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 10207
+      "versionCode": 10208
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -41,7 +41,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Next",
@@ -52,7 +52,7 @@
               "targetCellWidth": 2,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Progress",
@@ -63,7 +63,7 @@
               "targetCellWidth": 2,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Together",
@@ -74,7 +74,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Board",
@@ -85,7 +85,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 4,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Duel",
@@ -96,7 +96,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 1,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Partner",
@@ -107,7 +107,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Week",
@@ -118,7 +118,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 1,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             },
             {
               "name": "Month",
@@ -129,7 +129,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 3600000
             }
           ]
         }

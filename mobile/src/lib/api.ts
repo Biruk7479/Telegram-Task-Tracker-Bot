@@ -2,7 +2,7 @@
 // same functions work in the app and in the widget's headless task.
 import { cacheBoard, normalizeServerUrl, type Session } from './storage';
 import type {
-  Action, Board, Dare, Goal, Occurrence, OwedDare, RangeReport, StructureArea, Task, User, WeekReport,
+  Action, Board, Dare, Goal, Occurrence, Owner, OwedDare, RangeReport, StructureArea, Task, User, WeekReport,
 } from './types';
 
 export class ApiError extends Error {
@@ -91,6 +91,10 @@ export const completeOwedDare = (session: Session, owed: OwedDare) =>
   request<{ owed: OwedDare[] }>(session, '/api/dares/owed/done', { method: 'POST', body: { userId: owed.userId, index: owed.index, dare: owed.dare } });
 
 export const fetchStructure = (session: Session) => request<StructureArea[]>(session, '/api/structure');
+
+// Adds a category for that owner; an existing name (any case) comes back as is.
+export const addCategory = (session: Session, owner: Owner, area: string) =>
+  request<StructureArea>(session, '/api/structure/areas', { method: 'POST', body: { owner, area } });
 
 export const contribute = (session: Session, goalId: string, amount: number, note = '') =>
   request<Goal>(session, `/api/goals/${goalId}/contribute`, { method: 'POST', body: { amount, note } });

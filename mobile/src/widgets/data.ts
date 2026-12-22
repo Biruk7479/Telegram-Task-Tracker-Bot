@@ -23,11 +23,21 @@ export async function loadCachedMonth(): Promise<RangeReport | null> {
   return raw ? (JSON.parse(raw) as RangeReport) : null;
 }
 
-export async function loadMonth(session: Session, today: string, timeoutMs = 8000): Promise<RangeReport | null> {
+// The month only changes as days are ticked, so it is fetched at most every
+// 15 minutes (a tap on a widget forces it).
+const MONTH_TTL = 15 * 60_000;
+let monthFetched: { at: number; from: string } | null = null;
+
+export async function loadMonth(session: Session, today: string, timeoutMs = 8000, { force = false } = {}): Promise<RangeReport | null> {
   const { from, to } = monthBounds(today);
+  if (!force && monthFetched && monthFetched.from === from && Date.now() - monthFetched.at < MONTH_TTL) {
+    const cached = await loadCachedMonth();
+    if (cached) return cached;
+  }
   try {
     const month = await fetchRange(session, from, to, timeoutMs);
     await AsyncStorage.setItem(MONTH_KEY, JSON.stringify(month));
+    monthFetched = { at: Date.now(), from };
     return month;
   } catch {
     return loadCachedMonth();
@@ -47,7 +57,13 @@ export async function cachedWidgetData({ withMonth = false } = {}): Promise<Widg
 
 // Timeouts keep the whole widget task well inside the 30 seconds Android
 // gives it, even when the server is slow to wake up.
-export async function loadWidgetData({ withMonth = false, flushMs = 10000, boardMs = 8000, monthMs = 6000 } = {}): Promise<WidgetData> {
+/** The saved board is recent enough that a timed widget update needs no network. */
+export async function cacheIsFresh(maxAgeMs: number) {
+  const [cached, outbox] = await Promise.all([loadCachedBoard(), loadOutbox()]);
+  return !!cached && outbox.length === 0 && Date.now() - cached.fetchedAt < maxAgeMs;
+}
+
+export async function loadWidgetData({ withMonth = false, flushMs = 10000, boardMs = 8000, monthMs = 6000, forceMonth = false } = {}): Promise<WidgetData> {
   const session = await loadSession();
   if (!session) return { board: null, meId: null, loggedOut: true };
   const meId = session.user.telegramId;
@@ -70,6 +86,6 @@ export async function loadWidgetData({ withMonth = false, flushMs = 10000, board
 
   const outbox = await loadOutbox();
   const board = raw ? applyOutbox(raw, meId, outbox) : null;
-  const month = withMonth && board ? (offline ? await loadCachedMonth() : await loadMonth(session, board.today, monthMs)) : null;
+  const month = withMonth && board ? (offline ? await loadCachedMonth() : await loadMonth(session, board.today, monthMs, { force: forceMonth })) : null;
   return { board, meId, month, offline, syncing: outbox.length };
 }

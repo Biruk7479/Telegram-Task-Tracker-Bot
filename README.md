@@ -174,8 +174,9 @@ Reads are public; writes need `Authorization: Bearer <token>` from `POST /api/au
 | GET/POST/PUT/DELETE | `/api/dares`, `/api/dares/:id` | The dare list (GET also returns dares still owed) |
 | POST | `/api/dares/owed/done` | `{ userId, index, dare }` marks an owed dare done |
 | GET/POST | `/api/goals`, `/api/goals/:id/contribute` | Shared goals such as combined savings |
-| GET | `/api/structure` | Areas by owner (Li / Zen / shared) |
-| GET/POST/PUT/DELETE | `/api/tasks` | Tasks (`target`, `unit`, `mode`, `area`, `item`, `startDate` optional) |
+| GET | `/api/structure` | Categories ("areas") by owner (`li` / `zen` / `lizen` = shared) |
+| POST | `/api/structure/areas` | `{ owner, area }` adds a category (an existing name, any case, comes back with 200) |
+| GET/POST/PUT/DELETE | `/api/tasks` | Tasks (`target`, `unit`, `mode`, `area`, `item`, `startDate` optional). An `area` that does not exist yet is added to the assignees' list |
 
 ## Tests
 
