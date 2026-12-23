@@ -5,8 +5,9 @@
 // version. The app reads the same file to know when an update is out, and
 // links here with ?installed=<its version> so the page can say what changes.
 import Link from 'next/link';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import SiteNav from '../../components/SiteNav';
+import { downloadChecked } from '../../lib/apkDownload';
 
 interface Release {
   version: string;
@@ -30,6 +31,79 @@ const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 const formatSize = (bytes: number | null) => (bytes ? `${(bytes / 1024 / 1024).toFixed(0)} MB` : '');
+
+// The download happens in the page and is checked before it is saved
+// (lib/apkDownload.ts explains why). Both download buttons share this state.
+type Download =
+  | { step: 'idle' }
+  | { step: 'loading'; percent: number }
+  | { step: 'ready'; href: string; name: string }
+  | { step: 'failed'; message: string };
+
+function useCheckedDownload(latest: Release | null) {
+  const [state, setState] = useState<Download>({ step: 'idle' });
+  const busy = useRef(false);
+  const start = async () => {
+    if (!latest || busy.current) return;
+    if (!latest.apkSize) {
+      window.location.href = latest.apkUrl;
+      return;
+    }
+    busy.current = true;
+    setState({ step: 'loading', percent: 0 });
+    let shown = 0;
+    try {
+      const blob = await downloadChecked(latest.apkUrl, latest.apkSize, latest.sha256, ({ received, total }) => {
+        const percent = Math.floor((received / total) * 100);
+        if (percent !== shown) {
+          shown = percent;
+          setState({ step: 'loading', percent });
+        }
+      });
+      setState({ step: 'ready', href: URL.createObjectURL(blob), name: `Lizen-${latest.version}.apk` });
+    } catch (err) {
+      setState({ step: 'failed', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      busy.current = false;
+    }
+  };
+  return { state, start };
+}
+
+function DownloadButton({ download, latest, label, className, icon }: {
+  download: ReturnType<typeof useCheckedDownload>; latest: Release | null; label: string; className: string; icon?: ReactNode;
+}) {
+  const { state, start } = download;
+  if (state.step === 'ready') {
+    return (
+      <a href={state.href} download={state.name} className={className}>
+        Save &amp; install v{latest?.version}
+      </a>
+    );
+  }
+  if (state.step === 'loading') {
+    return (
+      <span className={`${className} relative overflow-hidden cursor-progress`} aria-live="polite">
+        <span className="absolute inset-y-0 left-0 bg-white/25 transition-[width]" style={{ width: `${state.percent}%` }} />
+        <span className="relative">{state.percent < 100 ? `Downloading… ${state.percent}%` : 'Checking the file…'}</span>
+      </span>
+    );
+  }
+  return (
+    <button type="button" onClick={start} disabled={!latest} className={className}>
+      {icon}
+      {state.step === 'failed' ? 'Try again' : label}
+    </button>
+  );
+}
+
+// One line under the button saying what is happening.
+function downloadNote(state: Download): string | null {
+  if (state.step === 'loading') return 'Keep this page open. The file is checked when it arrives, so a damaged download can’t reach your phone.';
+  if (state.step === 'ready') return 'Checked ✓ Tap “Save & install”, then open the file.';
+  if (state.step === 'failed') return `${state.message} Try again, ideally on Wi-Fi.`;
+  return null;
+}
 
 // **bold** and *italic* inside a line of release notes.
 function inline(text: string): ReactNode[] {
@@ -220,6 +294,8 @@ export default function DownloadPage() {
   );
   const upToDate = !!(latest && installed && !hasUpdate);
   const directUrl = latest?.apkUrl ?? '#';
+  const download = useCheckedDownload(latest);
+  const note = downloadNote(download.state);
 
   return (
     <div className="min-h-screen">
@@ -251,14 +327,15 @@ export default function DownloadPage() {
               </h2>
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
                 {hasUpdate
-                  ? 'Download it and open the file. It installs over the old version, and your login, widgets and settings stay.'
+                  ? note ?? 'Download it and open the file. It installs over the old version, and your login, widgets and settings stay.'
                   : 'Nothing to do. Lizen checks for new versions by itself and shows an Update button when one is out.'}
               </p>
             </div>
             {hasUpdate ? (
-              <a href={directUrl} download className="inline-flex justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow hover:bg-emerald-700 transition">
-                Update to v{latest.version}
-              </a>
+              <DownloadButton
+                download={download} latest={latest} label={`Update to v${latest.version}`}
+                className="inline-flex justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow hover:bg-emerald-700 transition"
+              />
             ) : null}
           </section>
         ) : null}
@@ -283,13 +360,11 @@ export default function DownloadPage() {
               </p>
 
               <div className="mt-8 flex flex-col sm:flex-row gap-3">
-                <a
-                  href={directUrl} download
+                <DownloadButton
+                  download={download} latest={latest} label={latest ? `Download v${latest.version}` : 'Download the app'}
                   className="group inline-flex items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#3B6FE0] to-[#2F9E6A] px-7 py-4 text-lg font-semibold text-white shadow-lg shadow-blue-500/25 hover:shadow-xl hover:brightness-110 transition"
-                >
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition group-hover:translate-y-0.5"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" /></svg>
-                  {latest ? `Download v${latest.version}` : 'Download the app'}
-                </a>
+                  icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition group-hover:translate-y-0.5"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" /></svg>}
+                />
                 {latest ? (
                   <a href="#whats-new" className="inline-flex items-center justify-center rounded-2xl border border-gray-300 dark:border-gray-700 px-6 py-4 text-base font-medium text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition">
                     What&apos;s new
@@ -301,6 +376,12 @@ export default function DownloadPage() {
                   ? `Version ${latest.version} · ${formatDate(latest.publishedAt)}${latest.apkSize ? ` · ${formatSize(latest.apkSize)}` : ''} · Android 7 or newer`
                   : failed ? 'Couldn’t load the version details. Refresh the page to try again.' : 'Loading the latest version…'}
               </p>
+              {note ? <p className="mt-2 text-sm font-medium text-gray-700 dark:text-gray-300" aria-live="polite">{note}</p> : null}
+              {download.state.step === 'failed' ? (
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  Still stuck? <a href={directUrl} download className="underline">Download the file directly</a> instead.
+                </p>
+              ) : null}
               <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-600 dark:text-gray-400">
                 {['Free', 'No Play Store needed', 'Updates show up in the app'].map((t) => (
                   <li key={t} className="flex items-center gap-1.5">

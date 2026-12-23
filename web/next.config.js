@@ -13,11 +13,9 @@ const nextConfig = {
           { key: 'Content-Type', value: 'application/vnd.android.package-archive' },
           { key: 'Content-Disposition', value: 'attachment' },
           { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
-          // Download in one piece. When a server allows partial downloads,
-          // Chrome on Android fetches big files as three parallel parts, and on
-          // a weak connection it has saved APKs with whole stretches missing
-          // (zeros), which Android then refuses to install.
-          { key: 'Accept-Ranges', value: 'none' },
+          // No 'Accept-Ranges: none' here: Vercel still adds 'bytes', and Chrome
+          // goes by that. The download page fetches and checks the file itself
+          // instead (lib/apkDownload.ts).
         ],
       },
       {
