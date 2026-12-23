@@ -11,7 +11,8 @@
 // Keeping the phone light: Android starts this task separately for every
 // placed widget, often all at once. They share one server sync, a timed
 // update skips the network while the saved board is under 10 minutes old,
-// and a widget is only redrawn when its picture would change (draw.ts).
+// and the other widgets are only redrawn when their picture would change
+// (draw.ts). The widget Android asked about is always drawn once.
 import { getWidgetInfo, type WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { tapAction } from '../lib/api';
 import { myOpenList } from '../lib/local';
@@ -30,10 +31,11 @@ const FRESH_MS = 10 * 60_000;
 const monthPlaced = async () => (await getWidgetInfo('Month').catch(() => [])).length > 0;
 
 // Draws the widget this task is for, unless it already shows exactly this.
-function drawOwn(props: WidgetTaskHandlerProps, name: WidgetName, data: WidgetData, prefs: WidgetPrefs) {
+// `always` skips that check: see the first draw in widgetTaskHandler.
+function drawOwn(props: WidgetTaskHandlerProps, name: WidgetName, data: WidgetData, prefs: WidgetPrefs, { always = false } = {}) {
   const { widgetInfo } = props;
   const signature = signatureOf(name, data, widgetInfo, prefs);
-  if (isUpToDate(widgetInfo.widgetId, signature)) return false;
+  if (!always && isUpToDate(widgetInfo.widgetId, signature)) return false;
   props.renderWidget(renderWidget(name, data, widgetInfo, prefs));
   remember(widgetInfo.widgetId, signature);
   return true;
@@ -93,8 +95,14 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     // Draw straight away from what the phone already has. After a reboot, or
     // when Android has closed the app, the widget is blank until this first
     // draw, and the server can take many seconds to answer.
+    //
+    // Android asked for this widget, so draw it even if we drew the same
+    // picture before: the home screen may have dropped it. Right after the app
+    // is installed or updated the launcher reloads Lizen's widgets and shows
+    // "Loading your tasks…" again (seen on a TECNO). This happens about once
+    // an hour per widget, so it costs little.
     try {
-      drawOwn(props, name, await cachedWidgetData({ withMonth: name === 'Month' }), prefs);
+      drawOwn(props, name, await cachedWidgetData({ withMonth: name === 'Month' }), prefs, { always: true });
     } catch (err) {
       await logWidget(`Could not draw from the saved copy: ${err instanceof Error ? err.message : String(err)}`);
     }

@@ -717,9 +717,15 @@ export function BoardWidget({ data, size, look, prefs }: P) {
           const color = colorOf(data, m.userId, look);
           return (
             <FlexWidget key={m.userId} style={{ width: col, flexDirection: 'column', marginLeft: i ? 12 : 0 }}>
-              <FlexWidget style={{ flexDirection: 'row', width: 'match_parent' }}>
-                <Label look={look} text={m.userId === data.meId ? 'You' : m.name} weight="800" size={14} color={color} flex={1} />
-                <Label look={look} text={`${m.weeklyXp} pts`} weight="800" size={14} />
+              {/* A text's own flex is ignored on some phones, so the name sits
+                  in a stretching box that pushes the points to the right. */}
+              <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', alignItems: 'center' }}>
+                <FlexWidget style={{ flex: 1 }}>
+                  <Label look={look} text={m.userId === data.meId ? 'You' : m.name} weight="800" size={14} color={color} />
+                </FlexWidget>
+                <FlexWidget style={{ marginLeft: 6 }}>
+                  <Label look={look} text={`${m.weeklyXp} pts`} weight="800" size={14} />
+                </FlexWidget>
               </FlexWidget>
               <FlexWidget style={{ marginTop: 4 }}><Bar fraction={Math.max(0, m.weeklyXp) / max} color={color} track={look.track} width={col} height={6} /></FlexWidget>
             </FlexWidget>
