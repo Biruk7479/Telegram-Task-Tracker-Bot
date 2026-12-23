@@ -298,7 +298,7 @@ export default function DownloadPage() {
               </div>
               <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
                 {latest
-                  ? `Version ${latest.version} · ${formatDate(latest.publishedAt)}${latest.apkSize ? ` · ${formatSize(latest.apkSize)}` : ''} · Android 8 or newer`
+                  ? `Version ${latest.version} · ${formatDate(latest.publishedAt)}${latest.apkSize ? ` · ${formatSize(latest.apkSize)}` : ''} · Android 7 or newer`
                   : failed ? 'Couldn’t load the version details. Refresh the page to try again.' : 'Loading the latest version…'}
               </p>
               <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-600 dark:text-gray-400">
@@ -358,8 +358,7 @@ export default function DownloadPage() {
           </ol>
           <div className="mt-6 divide-y divide-gray-200 dark:divide-gray-800 border-t border-gray-200 dark:border-gray-800">
             {[
-              ['“There was a problem parsing the package”', 'The download was cut off or damaged on the way. That happens on a weak connection. Delete the file from Downloads and download it again, ideally on Wi-Fi.'],
-              ['Android says “App not installed”', 'That happens once when moving from an older build that was signed differently. Uninstall Lizen, install the new file and log in again. Updates after that install over the top.'],
+              ['Android says “App not installed” or “There was a problem parsing the package”', 'The download was damaged on the way. Delete the file from Downloads and download it again, ideally on Wi-Fi. Don’t uninstall Lizen to fix this: updates install over the top and keep your login and widgets.'],
               ['“Not compatible with this phone” or “CPU not supported”', 'Lizen 1.2.6 and newer run on both 32-bit and 64-bit phones (including older ones like the Tecno Spark 7) and need Android 7 or newer. If you still see this, you have an older download: delete it and download again from this page.'],
               ['Android warns about unknown apps', 'That’s normal for apps from outside the Play Store. Allow it for your browser (or Files) once and install.'],
               ['How do I update later?', 'Lizen checks for new versions by itself and shows an Update button. It brings you back here with the new file.'],
