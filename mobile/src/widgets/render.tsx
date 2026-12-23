@@ -1,10 +1,14 @@
 import type { WidgetPrefs } from './prefs';
 import { WIDGETS, type Size, type WidgetData, type WidgetName } from './components';
 import { makeLook } from './look';
+import { NATIVE_WIDGETS } from './native';
 
-export const WIDGET_NAMES = Object.keys(WIDGETS) as WidgetName[];
+// The widgets this JavaScript code draws. "My today" and "Everything" are
+// drawn natively (native.ts); drawing on them from here would replace them
+// with the old picture-based version.
+export const WIDGET_NAMES = (Object.keys(WIDGETS) as WidgetName[]).filter((name) => !NATIVE_WIDGETS.includes(name));
 
-export const isWidgetName = (name: string): name is WidgetName => name in WIDGETS;
+export const isWidgetName = (name: string): name is WidgetName => name in WIDGETS && !NATIVE_WIDGETS.includes(name);
 
 // Which member you are (0 = user 1, Zen; 1 = Lily): the default accent follows it.
 const memberIndex = (data: WidgetData) =>

@@ -36,6 +36,15 @@ redraws from it instantly; the tick is then sent to the server, and anything tha
 (server asleep, no signal) is retried on the next refresh or when the app opens. The Widgets tab shows
 how many ticks are waiting and a log of anything that went wrong.
 
+**My today and Everything are native widgets** (`modules/lizen-widgets`, Kotlin). They run in a
+small separate process (`:widget`) that never starts React Native, so a tick redraws in well under a
+second even when the app is closed. They keep their own files (login, look, board, outbox) in the
+app's no-backup folder, which the app fills through `src/widgets/native.ts` after every refresh; they
+send their own ticks and fetch the board themselves. Their layouts are generated: edit
+`modules/lizen-widgets/scripts/gen_layouts.py` and run it. `plugins/withWidgetProcess.js` makes
+`MainApplication` skip React Native in the `:widget` process. The other widgets are still drawn by
+JavaScript (`src/widgets/`) with react-native-android-widget.
+
 ## Logging in
 
 Use your own password (`USER1_PASSWORD` / `USER2_PASSWORD` on the server) and the
@@ -108,5 +117,6 @@ index.ts                 entry: Expo Router + the widget task handler
 src/app/                 screens (Expo Router)
 src/components/          UI pieces for the Board and shared building blocks
 src/lib/                 API client, session/cache storage, app state, theme
-src/widgets/             widget layouts, data loading, tap handling, refresh
+src/widgets/             JS widget layouts, data loading, tap handling, refresh
+modules/lizen-widgets/   the native My today and Everything widgets (Kotlin)
 ```

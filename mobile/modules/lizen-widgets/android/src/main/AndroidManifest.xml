@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The native widgets run in their own small process (":widget"): a tap there
+  never has to start React Native, so it shows in a fraction of a second even
+  when the app has been closed. The class names of the two widgets are the
+  ones the old JavaScript widgets used, so widgets already on a home screen
+  keep working after the update.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+
+  <application>
+    <receiver
+      android:name="com.lizen.tracker.widget.Today"
+      android:exported="false"
+      android:label="@string/lz_today_label"
+      android:process=":widget">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/lz_widget_today_info" />
+    </receiver>
+
+    <receiver
+      android:name="com.lizen.tracker.widget.Board"
+      android:exported="false"
+      android:label="@string/lz_board_label"
+      android:process=":widget">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/lz_widget_board_info" />
+    </receiver>
+
+    <receiver
+      android:name="com.lizen.tracker.nativewidget.ActionReceiver"
+      android:exported="false"
+      android:process=":widget" />
+
+    <service
+      android:name="com.lizen.tracker.nativewidget.TodayListService"
+      android:exported="false"
+      android:permission="android.permission.BIND_REMOTEVIEWS"
+      android:process=":widget" />
+
+    <service
+      android:name="com.lizen.tracker.nativewidget.SyncJob"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE"
+      android:process=":widget" />
+  </application>
+</manifest>

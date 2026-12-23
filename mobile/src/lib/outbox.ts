@@ -8,6 +8,7 @@ import { ApiError, mark } from './api';
 import { applyLocally } from './local';
 import type { Session } from './storage';
 import type { Action, Board, Occurrence } from './types';
+import { clearNativeWidgetLog, nativeWidgetLog } from '../widgets/native';
 
 const OUTBOX_KEY = 'lizen.outbox';
 const LOG_KEY = 'lizen.widgetLog';
@@ -143,13 +144,19 @@ export async function logWidget(line: string) {
   }
 }
 
+// The native widgets keep their own log (native.ts); both are shown together.
 export async function loadWidgetLog(): Promise<string[]> {
+  let own: string[] = [];
   try {
     const raw = await AsyncStorage.getItem(LOG_KEY);
-    return raw ? JSON.parse(raw) : [];
+    own = raw ? JSON.parse(raw) : [];
   } catch {
-    return [];
+    own = [];
   }
+  return [...nativeWidgetLog(), ...own].slice(0, 20);
 }
 
-export const clearWidgetLog = () => AsyncStorage.removeItem(LOG_KEY);
+export const clearWidgetLog = async () => {
+  clearNativeWidgetLog();
+  await AsyncStorage.removeItem(LOG_KEY);
+};

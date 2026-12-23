@@ -5,9 +5,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchBoard, fetchRange } from '../lib/api';
 import { applyOutbox, flushOutbox, loadOutbox } from '../lib/outbox';
-import { loadCachedBoard, loadSession, type Session } from '../lib/storage';
+import { loadSession, type Session } from '../lib/storage';
 import type { RangeReport } from '../lib/types';
 import type { WidgetData } from './components';
+import { nativePendingTicks, newestCachedBoard } from './native';
 
 const MONTH_KEY = 'lizen.month';
 
@@ -44,13 +45,17 @@ export async function loadMonth(session: Session, today: string, timeoutMs = 800
   }
 }
 
+// Ticks not on the server yet: the app's, and those made on a native widget
+// (which sends its own; they are only drawn here).
+const waitingTicks = async () => [...await loadOutbox(), ...nativePendingTicks()];
+
 // Draws from the phone's saved state only — instant, no network. Used right
 // after a tap so every widget shows the tick straight away.
 export async function cachedWidgetData({ withMonth = false } = {}): Promise<WidgetData> {
   const session = await loadSession();
   if (!session) return { board: null, meId: null, loggedOut: true };
   const meId = session.user.telegramId;
-  const [cached, outbox] = await Promise.all([loadCachedBoard(), loadOutbox()]);
+  const [cached, outbox] = await Promise.all([newestCachedBoard(), waitingTicks()]);
   const board = cached ? applyOutbox(cached.board, meId, outbox) : null;
   return { board, meId, month: withMonth ? await loadCachedMonth() : null, syncing: outbox.length };
 }
@@ -59,7 +64,7 @@ export async function cachedWidgetData({ withMonth = false } = {}): Promise<Widg
 // gives it, even when the server is slow to wake up.
 /** The saved board is recent enough that a timed widget update needs no network. */
 export async function cacheIsFresh(maxAgeMs: number) {
-  const [cached, outbox] = await Promise.all([loadCachedBoard(), loadOutbox()]);
+  const [cached, outbox] = await Promise.all([newestCachedBoard(), loadOutbox()]);
   return !!cached && outbox.length === 0 && Date.now() - cached.fetchedAt < maxAgeMs;
 }
 
@@ -82,9 +87,9 @@ export async function loadWidgetData({ withMonth = false, flushMs = 10000, board
       offline = true;
     }
   }
-  if (!raw) raw = (await loadCachedBoard())?.board ?? null;
+  if (!raw) raw = (await newestCachedBoard())?.board ?? null;
 
-  const outbox = await loadOutbox();
+  const outbox = await waitingTicks();
   const board = raw ? applyOutbox(raw, meId, outbox) : null;
   const month = withMonth && board ? (offline ? await loadCachedMonth() : await loadMonth(session, board.today, monthMs, { force: forceMonth })) : null;
   return { board, meId, month, offline, syncing: outbox.length };

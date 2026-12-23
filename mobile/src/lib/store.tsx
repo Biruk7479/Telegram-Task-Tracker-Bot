@@ -8,8 +8,9 @@ import { AppState } from 'react-native';
 import { ApiError, fetchBoard, login as apiLogin } from './api';
 import { applyLocally, replaceOccurrence } from './local';
 import { applyOutbox, enqueue, flushOutbox, loadOutbox } from './outbox';
-import { clearSession, loadCachedBoard, loadSession, normalizeServerUrl, saveSession, type Session } from './storage';
+import { clearSession, loadSession, normalizeServerUrl, saveSession, type Session } from './storage';
 import type { Action, Board, Member, Occurrence } from './types';
+import { nativePendingTicks, newestCachedBoard } from '../widgets/native';
 import { refreshWidgets } from '../widgets/refresh';
 import { syncNotifications } from './notify';
 
@@ -50,6 +51,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSession(null);
       setBoard(null);
       setError('Your login expired. Please log in again.');
+      refreshWidgets(null);
       return;
     }
     setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -65,7 +67,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const flushed = await flushOutbox(s);
       if (flushed.left && flushed.error) throw new ApiError(0, flushed.error);
       const fresh = await fetchBoard(s);
-      const outbox = await loadOutbox();
+      // Ticks made on the native widgets are sent by the widgets themselves;
+      // until the server has them they are drawn on top here as well.
+      const outbox = [...await loadOutbox(), ...nativePendingTicks()];
       const shown = applyOutbox(fresh, s.user.telegramId, outbox);
       setSyncing(outbox.length);
       setBoard(shown);
@@ -73,7 +77,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       refreshWidgets(s, shown);
       syncNotifications(s, shown);
     } catch (err) {
-      setSyncing((await loadOutbox()).length);
+      // No server: show the saved board with every waiting tick on it,
+      // including ticks made on a widget since the app last drew.
+      const outbox = [...await loadOutbox(), ...nativePendingTicks()];
+      setSyncing(outbox.length);
+      const cached = await newestCachedBoard();
+      if (cached && !(err instanceof ApiError && err.status === 401)) {
+        setBoard(applyOutbox(cached.board, s.user.telegramId, outbox));
+      }
       await handleError(err);
     } finally {
       setRefreshing(false);
@@ -83,7 +94,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Restore the session and the cached board, then refresh.
   useEffect(() => {
     (async () => {
-      const [saved, cached, outbox] = await Promise.all([loadSession(), loadCachedBoard(), loadOutbox()]);
+      const [saved, cached, own] = await Promise.all([loadSession(), newestCachedBoard(), loadOutbox()]);
+      const outbox = [...own, ...nativePendingTicks()];
       setSession(saved);
       if (saved && cached) setBoard(applyOutbox(cached.board, saved.user.telegramId, outbox));
       setSyncing(outbox.length);
@@ -118,6 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await clearSession();
     setSession(null);
     setBoard(null);
+    refreshWidgets(null);
   }, []);
 
   const act = useCallback(async (o: Occurrence, action: Action, amount = 1) => {
