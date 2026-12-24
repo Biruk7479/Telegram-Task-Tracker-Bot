@@ -20,6 +20,8 @@ export interface WidgetData {
   loggedOut?: boolean;
   /** Ticks saved on the phone that the server has not confirmed yet. */
   syncing?: number;
+  /** For the preview of the one-task widget, which is drawn natively on the home screen. */
+  streak?: number;
 }
 
 export interface Size {
@@ -763,7 +765,26 @@ export function BoardWidget({ data, size, look, prefs }: P) {
   );
 }
 
+// Only the preview on the Widgets screen; the real one is native (Habits.kt).
+export function HabitWidget({ data, look }: P) {
+  const { me } = membersOf(data);
+  const o = me?.items.find((i) => i.status === 'done') ?? me?.items[0];
+  const done = o?.status === 'done';
+  const streak = data.streak ?? 0;
+  return (
+    <Card look={look} style={{ alignItems: 'center', justifyContent: 'center', padding: 6 }}>
+      <SvgWidget svg={checkSvg(done ? 'done' : 'todo', look.accent, look.track, look.onAccent, 48)} style={{ width: 48, height: 48 }} />
+      <FlexWidget style={{ marginTop: 4 }}><Label look={look} text={o?.taskName ?? 'One task'} size={11} weight="700" align="center" /></FlexWidget>
+      <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', marginTop: 1 }}>
+        <SvgWidget svg={flameSvg(streak ? look.warn : look.sub, 13)} style={{ width: 13, height: 13 }} />
+        <Label look={look} text={` ${streak}`} size={12} weight="700" />
+      </FlexWidget>
+    </Card>
+  );
+}
+
 export const WIDGETS = {
+  Habit: HabitWidget,
   Today: TodayWidget,
   Next: NextWidget,
   Progress: ProgressWidget,
@@ -780,6 +801,7 @@ export type WidgetName = keyof typeof WIDGETS;
 // Names, descriptions and sizes, shared by the Widgets screen (previews and
 // "add to home screen") and kept in step with app.json.
 export const WIDGET_INFO: Record<WidgetName, { label: string; description: string; width: number; height: number }> = {
+  Habit: { label: 'One task', description: 'One square for one task, with its streak. Tap it to tick. Make it wider for the streak graph', width: 96, height: 104 },
   Today: { label: 'My today', description: 'Your checklist — tap a circle to tick it', width: 320, height: 250 },
   Next: { label: 'Next up', description: 'The one thing to do now, with a big Done button', width: 160, height: 160 },
   Progress: { label: 'Progress', description: "Today's ring and this week's score", width: 160, height: 160 },

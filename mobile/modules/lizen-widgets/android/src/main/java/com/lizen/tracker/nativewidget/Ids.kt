@@ -28,10 +28,11 @@ internal class TodayIds(
   val notice: Int,
   val noticetitle: Int,
   val noticebody: Int,
+  val party: Int,
 ) {
   companion object {
-    val L = TodayIds(R.id.lz_t_root_l, R.id.lz_t_bg_l, R.id.lz_t_bgtop_l, R.id.lz_t_border_l, R.id.lz_t_content_l, R.id.lz_t_title_l, R.id.lz_t_sub_l, R.id.lz_t_chip_l, R.id.lz_t_chipbg_l, R.id.lz_t_chiptext_l, R.id.lz_t_refresh_l, R.id.lz_t_refreshicon_l, R.id.lz_t_add_l, R.id.lz_t_adddisc_l, R.id.lz_t_addplus_l, R.id.lz_t_track_l, R.id.lz_t_fill_l, R.id.lz_t_list_l, R.id.lz_t_empty_l, R.id.lz_t_emptytitle_l, R.id.lz_t_emptybody_l, R.id.lz_t_notice_l, R.id.lz_t_noticetitle_l, R.id.lz_t_noticebody_l)
-    val D = TodayIds(R.id.lz_t_root_d, R.id.lz_t_bg_d, R.id.lz_t_bgtop_d, R.id.lz_t_border_d, R.id.lz_t_content_d, R.id.lz_t_title_d, R.id.lz_t_sub_d, R.id.lz_t_chip_d, R.id.lz_t_chipbg_d, R.id.lz_t_chiptext_d, R.id.lz_t_refresh_d, R.id.lz_t_refreshicon_d, R.id.lz_t_add_d, R.id.lz_t_adddisc_d, R.id.lz_t_addplus_d, R.id.lz_t_track_d, R.id.lz_t_fill_d, R.id.lz_t_list_d, R.id.lz_t_empty_d, R.id.lz_t_emptytitle_d, R.id.lz_t_emptybody_d, R.id.lz_t_notice_d, R.id.lz_t_noticetitle_d, R.id.lz_t_noticebody_d)
+    val L = TodayIds(R.id.lz_t_root_l, R.id.lz_t_bg_l, R.id.lz_t_bgtop_l, R.id.lz_t_border_l, R.id.lz_t_content_l, R.id.lz_t_title_l, R.id.lz_t_sub_l, R.id.lz_t_chip_l, R.id.lz_t_chipbg_l, R.id.lz_t_chiptext_l, R.id.lz_t_refresh_l, R.id.lz_t_refreshicon_l, R.id.lz_t_add_l, R.id.lz_t_adddisc_l, R.id.lz_t_addplus_l, R.id.lz_t_track_l, R.id.lz_t_fill_l, R.id.lz_t_list_l, R.id.lz_t_empty_l, R.id.lz_t_emptytitle_l, R.id.lz_t_emptybody_l, R.id.lz_t_notice_l, R.id.lz_t_noticetitle_l, R.id.lz_t_noticebody_l, R.id.lz_t_party_l)
+    val D = TodayIds(R.id.lz_t_root_d, R.id.lz_t_bg_d, R.id.lz_t_bgtop_d, R.id.lz_t_border_d, R.id.lz_t_content_d, R.id.lz_t_title_d, R.id.lz_t_sub_d, R.id.lz_t_chip_d, R.id.lz_t_chipbg_d, R.id.lz_t_chiptext_d, R.id.lz_t_refresh_d, R.id.lz_t_refreshicon_d, R.id.lz_t_add_d, R.id.lz_t_adddisc_d, R.id.lz_t_addplus_d, R.id.lz_t_track_d, R.id.lz_t_fill_d, R.id.lz_t_list_d, R.id.lz_t_empty_d, R.id.lz_t_emptytitle_d, R.id.lz_t_emptybody_d, R.id.lz_t_notice_d, R.id.lz_t_noticetitle_d, R.id.lz_t_noticebody_d, R.id.lz_t_party_d)
   }
 }
 
@@ -104,9 +105,44 @@ internal class BoardIds(
   val notice: Int,
   val noticetitle: Int,
   val noticebody: Int,
+  val party: Int,
 ) {
   companion object {
-    val L = BoardIds(R.id.lz_b_root_l, R.id.lz_b_bg_l, R.id.lz_b_bgtop_l, R.id.lz_b_border_l, R.id.lz_b_content_l, R.id.lz_b_title_l, R.id.lz_b_sub_l, R.id.lz_b_refresh_l, R.id.lz_b_refreshicon_l, R.id.lz_b_add_l, R.id.lz_b_adddisc_l, R.id.lz_b_addplus_l, R.id.lz_b_name0_l, R.id.lz_b_pts0_l, R.id.lz_b_track0_l, R.id.lz_b_fill0_l, R.id.lz_b_name1_l, R.id.lz_b_pts1_l, R.id.lz_b_track1_l, R.id.lz_b_fill1_l, R.id.lz_b_label0_l, R.id.lz_b_rows0_l, R.id.lz_b_more0_l, R.id.lz_b_label1_l, R.id.lz_b_rows1_l, R.id.lz_b_more1_l, R.id.lz_b_week_l, R.id.lz_b_ca0_l, R.id.lz_b_cb0_l, R.id.lz_b_cr0_l, R.id.lz_b_cd0_l, R.id.lz_b_ca1_l, R.id.lz_b_cb1_l, R.id.lz_b_cr1_l, R.id.lz_b_cd1_l, R.id.lz_b_ca2_l, R.id.lz_b_cb2_l, R.id.lz_b_cr2_l, R.id.lz_b_cd2_l, R.id.lz_b_ca3_l, R.id.lz_b_cb3_l, R.id.lz_b_cr3_l, R.id.lz_b_cd3_l, R.id.lz_b_ca4_l, R.id.lz_b_cb4_l, R.id.lz_b_cr4_l, R.id.lz_b_cd4_l, R.id.lz_b_ca5_l, R.id.lz_b_cb5_l, R.id.lz_b_cr5_l, R.id.lz_b_cd5_l, R.id.lz_b_ca6_l, R.id.lz_b_cb6_l, R.id.lz_b_cr6_l, R.id.lz_b_cd6_l, R.id.lz_b_streakbox_l, R.id.lz_b_flame_l, R.id.lz_b_streak_l, R.id.lz_b_footer_l, R.id.lz_b_goal_l, R.id.lz_b_goalname_l, R.id.lz_b_goalval_l, R.id.lz_b_goaltrack_l, R.id.lz_b_goalfill_l, R.id.lz_b_deadline_l, R.id.lz_b_notice_l, R.id.lz_b_noticetitle_l, R.id.lz_b_noticebody_l)
-    val D = BoardIds(R.id.lz_b_root_d, R.id.lz_b_bg_d, R.id.lz_b_bgtop_d, R.id.lz_b_border_d, R.id.lz_b_content_d, R.id.lz_b_title_d, R.id.lz_b_sub_d, R.id.lz_b_refresh_d, R.id.lz_b_refreshicon_d, R.id.lz_b_add_d, R.id.lz_b_adddisc_d, R.id.lz_b_addplus_d, R.id.lz_b_name0_d, R.id.lz_b_pts0_d, R.id.lz_b_track0_d, R.id.lz_b_fill0_d, R.id.lz_b_name1_d, R.id.lz_b_pts1_d, R.id.lz_b_track1_d, R.id.lz_b_fill1_d, R.id.lz_b_label0_d, R.id.lz_b_rows0_d, R.id.lz_b_more0_d, R.id.lz_b_label1_d, R.id.lz_b_rows1_d, R.id.lz_b_more1_d, R.id.lz_b_week_d, R.id.lz_b_ca0_d, R.id.lz_b_cb0_d, R.id.lz_b_cr0_d, R.id.lz_b_cd0_d, R.id.lz_b_ca1_d, R.id.lz_b_cb1_d, R.id.lz_b_cr1_d, R.id.lz_b_cd1_d, R.id.lz_b_ca2_d, R.id.lz_b_cb2_d, R.id.lz_b_cr2_d, R.id.lz_b_cd2_d, R.id.lz_b_ca3_d, R.id.lz_b_cb3_d, R.id.lz_b_cr3_d, R.id.lz_b_cd3_d, R.id.lz_b_ca4_d, R.id.lz_b_cb4_d, R.id.lz_b_cr4_d, R.id.lz_b_cd4_d, R.id.lz_b_ca5_d, R.id.lz_b_cb5_d, R.id.lz_b_cr5_d, R.id.lz_b_cd5_d, R.id.lz_b_ca6_d, R.id.lz_b_cb6_d, R.id.lz_b_cr6_d, R.id.lz_b_cd6_d, R.id.lz_b_streakbox_d, R.id.lz_b_flame_d, R.id.lz_b_streak_d, R.id.lz_b_footer_d, R.id.lz_b_goal_d, R.id.lz_b_goalname_d, R.id.lz_b_goalval_d, R.id.lz_b_goaltrack_d, R.id.lz_b_goalfill_d, R.id.lz_b_deadline_d, R.id.lz_b_notice_d, R.id.lz_b_noticetitle_d, R.id.lz_b_noticebody_d)
+    val L = BoardIds(R.id.lz_b_root_l, R.id.lz_b_bg_l, R.id.lz_b_bgtop_l, R.id.lz_b_border_l, R.id.lz_b_content_l, R.id.lz_b_title_l, R.id.lz_b_sub_l, R.id.lz_b_refresh_l, R.id.lz_b_refreshicon_l, R.id.lz_b_add_l, R.id.lz_b_adddisc_l, R.id.lz_b_addplus_l, R.id.lz_b_name0_l, R.id.lz_b_pts0_l, R.id.lz_b_track0_l, R.id.lz_b_fill0_l, R.id.lz_b_name1_l, R.id.lz_b_pts1_l, R.id.lz_b_track1_l, R.id.lz_b_fill1_l, R.id.lz_b_label0_l, R.id.lz_b_rows0_l, R.id.lz_b_more0_l, R.id.lz_b_label1_l, R.id.lz_b_rows1_l, R.id.lz_b_more1_l, R.id.lz_b_week_l, R.id.lz_b_ca0_l, R.id.lz_b_cb0_l, R.id.lz_b_cr0_l, R.id.lz_b_cd0_l, R.id.lz_b_ca1_l, R.id.lz_b_cb1_l, R.id.lz_b_cr1_l, R.id.lz_b_cd1_l, R.id.lz_b_ca2_l, R.id.lz_b_cb2_l, R.id.lz_b_cr2_l, R.id.lz_b_cd2_l, R.id.lz_b_ca3_l, R.id.lz_b_cb3_l, R.id.lz_b_cr3_l, R.id.lz_b_cd3_l, R.id.lz_b_ca4_l, R.id.lz_b_cb4_l, R.id.lz_b_cr4_l, R.id.lz_b_cd4_l, R.id.lz_b_ca5_l, R.id.lz_b_cb5_l, R.id.lz_b_cr5_l, R.id.lz_b_cd5_l, R.id.lz_b_ca6_l, R.id.lz_b_cb6_l, R.id.lz_b_cr6_l, R.id.lz_b_cd6_l, R.id.lz_b_streakbox_l, R.id.lz_b_flame_l, R.id.lz_b_streak_l, R.id.lz_b_footer_l, R.id.lz_b_goal_l, R.id.lz_b_goalname_l, R.id.lz_b_goalval_l, R.id.lz_b_goaltrack_l, R.id.lz_b_goalfill_l, R.id.lz_b_deadline_l, R.id.lz_b_notice_l, R.id.lz_b_noticetitle_l, R.id.lz_b_noticebody_l, R.id.lz_b_party_l)
+    val D = BoardIds(R.id.lz_b_root_d, R.id.lz_b_bg_d, R.id.lz_b_bgtop_d, R.id.lz_b_border_d, R.id.lz_b_content_d, R.id.lz_b_title_d, R.id.lz_b_sub_d, R.id.lz_b_refresh_d, R.id.lz_b_refreshicon_d, R.id.lz_b_add_d, R.id.lz_b_adddisc_d, R.id.lz_b_addplus_d, R.id.lz_b_name0_d, R.id.lz_b_pts0_d, R.id.lz_b_track0_d, R.id.lz_b_fill0_d, R.id.lz_b_name1_d, R.id.lz_b_pts1_d, R.id.lz_b_track1_d, R.id.lz_b_fill1_d, R.id.lz_b_label0_d, R.id.lz_b_rows0_d, R.id.lz_b_more0_d, R.id.lz_b_label1_d, R.id.lz_b_rows1_d, R.id.lz_b_more1_d, R.id.lz_b_week_d, R.id.lz_b_ca0_d, R.id.lz_b_cb0_d, R.id.lz_b_cr0_d, R.id.lz_b_cd0_d, R.id.lz_b_ca1_d, R.id.lz_b_cb1_d, R.id.lz_b_cr1_d, R.id.lz_b_cd1_d, R.id.lz_b_ca2_d, R.id.lz_b_cb2_d, R.id.lz_b_cr2_d, R.id.lz_b_cd2_d, R.id.lz_b_ca3_d, R.id.lz_b_cb3_d, R.id.lz_b_cr3_d, R.id.lz_b_cd3_d, R.id.lz_b_ca4_d, R.id.lz_b_cb4_d, R.id.lz_b_cr4_d, R.id.lz_b_cd4_d, R.id.lz_b_ca5_d, R.id.lz_b_cb5_d, R.id.lz_b_cr5_d, R.id.lz_b_cd5_d, R.id.lz_b_ca6_d, R.id.lz_b_cb6_d, R.id.lz_b_cr6_d, R.id.lz_b_cd6_d, R.id.lz_b_streakbox_d, R.id.lz_b_flame_d, R.id.lz_b_streak_d, R.id.lz_b_footer_d, R.id.lz_b_goal_d, R.id.lz_b_goalname_d, R.id.lz_b_goalval_d, R.id.lz_b_goaltrack_d, R.id.lz_b_goalfill_d, R.id.lz_b_deadline_d, R.id.lz_b_notice_d, R.id.lz_b_noticetitle_d, R.id.lz_b_noticebody_d, R.id.lz_b_party_d)
+  }
+}
+
+internal class HabitIds(
+  val root: Int,
+  val bg: Int,
+  val bgtop: Int,
+  val border: Int,
+  val small: Int,
+  val base0: Int,
+  val mark0: Int,
+  val inside0: Int,
+  val name0: Int,
+  val flame0: Int,
+  val streak0: Int,
+  val large: Int,
+  val top: Int,
+  val base1: Int,
+  val mark1: Int,
+  val inside1: Int,
+  val name1: Int,
+  val flame1: Int,
+  val streak1: Int,
+  val graph: Int,
+  val notice: Int,
+  val noticetitle: Int,
+  val noticebody: Int,
+  val burst0: Int,
+  val burst1: Int,
+  val burst2: Int,
+) {
+  companion object {
+    val L = HabitIds(R.id.lz_h_root_l, R.id.lz_h_bg_l, R.id.lz_h_bgtop_l, R.id.lz_h_border_l, R.id.lz_h_small_l, R.id.lz_h_base0_l, R.id.lz_h_mark0_l, R.id.lz_h_inside0_l, R.id.lz_h_name0_l, R.id.lz_h_flame0_l, R.id.lz_h_streak0_l, R.id.lz_h_large_l, R.id.lz_h_top_l, R.id.lz_h_base1_l, R.id.lz_h_mark1_l, R.id.lz_h_inside1_l, R.id.lz_h_name1_l, R.id.lz_h_flame1_l, R.id.lz_h_streak1_l, R.id.lz_h_graph_l, R.id.lz_h_notice_l, R.id.lz_h_noticetitle_l, R.id.lz_h_noticebody_l, R.id.lz_h_burst0_l, R.id.lz_h_burst1_l, R.id.lz_h_burst2_l)
+    val D = HabitIds(R.id.lz_h_root_d, R.id.lz_h_bg_d, R.id.lz_h_bgtop_d, R.id.lz_h_border_d, R.id.lz_h_small_d, R.id.lz_h_base0_d, R.id.lz_h_mark0_d, R.id.lz_h_inside0_d, R.id.lz_h_name0_d, R.id.lz_h_flame0_d, R.id.lz_h_streak0_d, R.id.lz_h_large_d, R.id.lz_h_top_d, R.id.lz_h_base1_d, R.id.lz_h_mark1_d, R.id.lz_h_inside1_d, R.id.lz_h_name1_d, R.id.lz_h_flame1_d, R.id.lz_h_streak1_d, R.id.lz_h_graph_d, R.id.lz_h_notice_d, R.id.lz_h_noticetitle_d, R.id.lz_h_noticebody_d, R.id.lz_h_burst0_d, R.id.lz_h_burst1_d, R.id.lz_h_burst2_d)
   }
 }

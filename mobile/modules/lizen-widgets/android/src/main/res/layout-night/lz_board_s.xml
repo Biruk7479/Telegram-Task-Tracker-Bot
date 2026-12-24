@@ -136,6 +136,7 @@
             <TextView android:id="@+id/lz_b_noticetitle_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="16sp" android:gravity="center" android:textStyle="bold" android:shadowColor="#73000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
             <TextView android:id="@+id/lz_b_noticebody_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:gravity="center" android:layout_marginTop="2dp" android:textSize="13sp" android:shadowColor="#73000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
         </LinearLayout>
+        <ViewStub android:id="@+id/lz_b_party_l" android:inflatedId="@id/lz_b_party_l" android:layout_width="match_parent" android:layout_height="match_parent" android:layout="@layout/lz_party" android:visibility="gone" />
     </FrameLayout>
     <FrameLayout android:id="@+id/lz_b_root_d" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="visible">
         <ImageView android:id="@+id/lz_b_bg_d" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/lz_round_fill" />
@@ -272,5 +273,6 @@
             <TextView android:id="@+id/lz_b_noticetitle_d" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="16sp" android:gravity="center" android:textStyle="bold" android:shadowColor="#73000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
             <TextView android:id="@+id/lz_b_noticebody_d" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:gravity="center" android:layout_marginTop="2dp" android:textSize="13sp" android:shadowColor="#73000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
         </LinearLayout>
+        <ViewStub android:id="@+id/lz_b_party_d" android:inflatedId="@id/lz_b_party_d" android:layout_width="match_parent" android:layout_height="match_parent" android:layout="@layout/lz_party" android:visibility="gone" />
     </FrameLayout>
 </FrameLayout>

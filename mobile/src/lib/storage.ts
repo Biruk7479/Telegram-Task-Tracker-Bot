@@ -8,6 +8,7 @@ import type { Board, User } from './types';
 
 const SESSION_KEY = 'lizen.session';
 const BOARD_KEY = 'lizen.board';
+const REMOTE_PREFIX = 'lizen.remote.';
 
 export interface Session {
   serverUrl: string;
@@ -34,6 +35,7 @@ export const saveSession = (session: Session) => SecureStore.setItemAsync(SESSIO
 export async function clearSession() {
   await SecureStore.deleteItemAsync(SESSION_KEY);
   await AsyncStorage.removeItem(BOARD_KEY);
+  await clearRemoteCache();
 }
 
 export interface CachedBoard {
@@ -52,3 +54,25 @@ export async function loadCachedBoard(): Promise<CachedBoard | null> {
 
 export const cacheBoard = (board: Board) =>
   AsyncStorage.setItem(BOARD_KEY, JSON.stringify({ board, fetchedAt: Date.now() } satisfies CachedBoard));
+
+// Streaks and calendar months, kept so those screens open at once and offline.
+export async function loadRemoteCache<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(REMOTE_PREFIX + key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const saveRemoteCache = (key: string, data: unknown) =>
+  AsyncStorage.setItem(REMOTE_PREFIX + key, JSON.stringify(data)).catch(() => {});
+
+async function clearRemoteCache() {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    await Promise.all(keys.filter((k) => k.startsWith(REMOTE_PREFIX)).map((k) => AsyncStorage.removeItem(k)));
+  } catch {
+    // Nothing saved, or storage is unavailable; the next login overwrites it.
+  }
+}

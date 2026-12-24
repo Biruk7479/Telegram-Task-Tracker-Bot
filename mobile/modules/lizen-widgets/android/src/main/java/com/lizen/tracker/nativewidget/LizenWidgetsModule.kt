@@ -3,7 +3,10 @@
 // ticks made on a widget that the server has not confirmed yet.
 package com.lizen.tracker.nativewidget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -28,6 +31,7 @@ class LizenWidgetsModule : Module() {
       if (next?.loggedIn != true) {
         // Logged out: nothing of the old account stays on the home screen.
         listOf("board.json", "outbox.json", "status.json").forEach { Store.delete(ctx, it) }
+        Habits.clear(ctx)
       } else {
         val savedBoard = board != null && Store.saveBoard(ctx, board, fetchedAt.toLong())
         changed = changed || savedBoard
@@ -49,6 +53,20 @@ class LizenWidgetsModule : Module() {
     /** The board the widget last fetched, as {fetchedAt, board} JSON, or null. */
     Function("cachedBoard") {
       Store.read(context, "board.json")
+    }
+
+    // Asks the launcher to put a one-task widget on the home screen, already
+    // set to this task. False when the launcher cannot do that.
+    AsyncFunction("pinHabit") { taskId: String, name: String ->
+      val ctx = context
+      val mgr = AppWidgetManager.getInstance(ctx)
+      if (Build.VERSION.SDK_INT < 26 || !mgr.isRequestPinAppWidgetSupported) {
+        false
+      } else {
+        val choice = HabitChoice(taskId, name)
+        Habits.expect(ctx, choice)
+        mgr.requestPinAppWidget(ComponentName(ctx.packageName, Render.HABIT), null, Intents.pinned(ctx, choice))
+      }
     }
 
     Function("log") {

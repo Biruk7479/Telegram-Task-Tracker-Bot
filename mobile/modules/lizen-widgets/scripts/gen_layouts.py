@@ -19,7 +19,9 @@ the widget background is very see-through.
 Run after changing a template; the output is committed:
     python3 modules/lizen-widgets/scripts/gen_layouts.py
 """
+import math
 import os
+import random
 import re
 
 ROOT = os.path.join(os.path.dirname(__file__), '..', 'android', 'src', 'main')
@@ -98,6 +100,7 @@ def today(v, vis):
                 </LinearLayout>
             </FrameLayout>
         </LinearLayout>{notice(p, v)}
+        {burst_spot(f"{p}_party_{v}", "lz_party", MM)}
     </FrameLayout>'''
 
 
@@ -164,6 +167,52 @@ def board(v, vis):
                 {text(f"{p}_deadline_{v}", 12.5, 'android:gravity="end"', 'android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"')}
             </LinearLayout>
         </LinearLayout>{notice(p, v)}
+        {burst_spot(f"{p}_party_{v}", "lz_party", MM)}
+    </FrameLayout>'''
+
+
+def tick_circle(p, v, n, box):
+    """The round checkbox of the one-task widget, with room for "1/2" or "Fri" inside."""
+    return f'''<FrameLayout {box}>
+                <ImageView android:id="@+id/{p}_base{n}_{v}" {MM} android:scaleType="fitCenter" android:src="@drawable/lz_ck_ring" />
+                <ImageView android:id="@+id/{p}_mark{n}_{v}" {MM} android:scaleType="fitCenter" />
+                {text(f"{p}_inside{n}_{v}", 12, 'android:gravity="center" android:textStyle="bold"', MM)}
+            </FrameLayout>'''
+
+
+def habit(v, vis):
+    """One task: a square with the tick, its name and streak; made wider, the streak graph too."""
+    p = 'lz_h'
+    return f'''
+    <FrameLayout android:id="@+id/{p}_root_{v}" {MM} android:visibility="{vis}">{card_back(p, v)}
+        <LinearLayout android:id="@+id/{p}_small_{v}" {MM} android:gravity="center_horizontal" android:orientation="vertical" android:paddingStart="5dp" android:paddingEnd="5dp" android:paddingTop="8dp" android:paddingBottom="7dp">
+            {tick_circle(p, v, 0, 'android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"')}
+            {text(f"{p}_name0_{v}", 11, 'android:layout_marginTop="3dp" android:gravity="center" android:textStyle="bold"')}
+            <LinearLayout {WW} android:layout_marginTop="1dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <ImageView android:id="@+id/{p}_flame0_{v}" android:layout_width="12dp" android:layout_height="12dp" android:layout_marginEnd="2dp" android:src="@drawable/lz_ic_fire" />
+                {text(f"{p}_streak0_{v}", 12, 'android:textStyle="bold"', WW)}
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/{p}_large_{v}" {MM} android:gravity="center_vertical" android:orientation="vertical" android:padding="12dp" android:visibility="gone">
+            <LinearLayout android:id="@+id/{p}_top_{v}" {MW} android:gravity="center_vertical" android:orientation="horizontal">
+                {tick_circle(p, v, 1, 'android:layout_width="40dp" android:layout_height="40dp" android:layout_marginEnd="10dp"')}
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    {text(f"{p}_name1_{v}", 14, 'android:textStyle="bold"')}
+                    <LinearLayout {MW} android:layout_marginTop="2dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <ImageView android:id="@+id/{p}_flame1_{v}" android:layout_width="13dp" android:layout_height="13dp" android:layout_marginEnd="3dp" android:src="@drawable/lz_ic_fire" />
+                        {text(f"{p}_streak1_{v}", 12.5, '', 'android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"')}
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+            <ImageView android:id="@+id/{p}_graph_{v}" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="9dp" android:scaleType="fitStart" android:visibility="gone" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/{p}_notice_{v}" {MM} android:gravity="center" android:orientation="vertical" android:padding="7dp" android:visibility="gone">
+            <TextView android:id="@+id/{p}_noticetitle_{v}" {WW} android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:gravity="center" android:textSize="13sp" android:textStyle="bold" {{S}} />
+            <TextView android:id="@+id/{p}_noticebody_{v}" {WW} android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" android:gravity="center" android:layout_marginTop="3dp" android:textSize="11sp" {{S}} />
+        </LinearLayout>
+        {burst_spot(f"{p}_burst0_{v}", "lz_burst", 'android:layout_width="110dp" android:layout_height="110dp" android:layout_gravity="top|center_horizontal" android:layout_marginTop="-23dp"')}
+        {burst_spot(f"{p}_burst1_{v}", "lz_burst", 'android:layout_width="120dp" android:layout_height="120dp" android:layout_gravity="start|center_vertical" android:layout_marginStart="-28dp"')}
+        {burst_spot(f"{p}_burst2_{v}", "lz_burst", 'android:layout_width="120dp" android:layout_height="120dp" android:layout_gravity="start|top" android:layout_marginStart="-28dp" android:layout_marginTop="-28dp"')}
     </FrameLayout>'''
 
 
@@ -249,6 +298,79 @@ def rounded_rect(x0, y0, x1, y1, r):
             f' H{x0 + r} A{r},{r} 0 0,1 {x0},{y1 - r} V{y0 + r} A{r},{r} 0 0,1 {x0 + r},{y0} Z')
 
 
+PAPER = ['#FF3B6FE0', '#FFFFC83D', '#FF2F9E6A', '#FFF0812B', '#FF4FB3F6', '#FFF26D9B', '#FF8C6FF0']
+
+
+def burst(pieces, near, far, drop, ms, big):
+    """Confetti thrown out from the middle, as an animated vector: Android plays it
+    by itself inside a widget (see BURST), no app code runs while it moves."""
+    rnd = random.Random(7)  # the same file every time
+    parts, moves = [], []
+    ease = 'android:interpolator="@android:interpolator/{}"'
+
+    def move(name, prop, a, b, start, dur, kind):
+        return (f'<objectAnimator android:propertyName="{prop}" android:valueFrom="{a:.4g}" android:valueTo="{b:.4g}" '
+                f'android:valueType="floatType" android:startOffset="{int(start)}" android:duration="{int(dur)}" {ease.format(kind)} />')
+
+    def target(name, anims):
+        body = '\n                '.join(anims)
+        moves.append(f'''    <target android:name="{name}">
+        <aapt:attr name="android:animation">
+            <set>
+                {body}
+            </set>
+        </aapt:attr>
+    </target>''')
+
+    parts.append(f'            <group android:name="ring" android:pivotX="50" android:pivotY="50" android:scaleX="0" android:scaleY="0">\n'
+                 f'                <path android:name="ringline" android:pathData="{circle(50, 50, far * 0.62)}" android:strokeColor="#FFFFC83D" android:strokeWidth="{2.4 if big else 4}" />\n'
+                 '            </group>')
+    target('ring', [move('ring', ax, 0.3, 1, 0, ms * 0.4, 'decelerate_cubic') for ax in ('scaleX', 'scaleY')])
+    target('ringline', [move('ringline', 'strokeAlpha', 0.9, 0, 0, ms * 0.4, 'linear')])
+    for i in range(pieces):
+        a = 2 * math.pi * i / pieces + rnd.uniform(-0.12, 0.12)
+        r = rnd.uniform(near, far)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        w = rnd.uniform(2.6, 3.6) if big else rnd.uniform(5, 7)
+        shape_ = circle(50, 50, w / 2) if i % 3 == 0 else rounded_rect(50 - w / 2, 50 - w * 0.8, 50 + w / 2, 50 + w * 0.8, w * 0.2)
+        parts.append(f'            <group android:name="g{i}" android:pivotX="50" android:pivotY="50">\n'
+                     f'                <path android:name="p{i}" android:pathData="{shape_}" android:fillColor="{PAPER[i % len(PAPER)]}" />\n'
+                     '            </group>')
+        target(f'g{i}', [
+            move('', 'translateX', 0, x, 0, ms * 0.9, 'decelerate_cubic'),
+            move('', 'translateY', 0, y, 0, ms * 0.45, 'decelerate_cubic'),
+            move('', 'translateY', y, y + drop, ms * 0.45, ms * 0.55, 'accelerate_quad'),
+            move('', 'rotation', 0, rnd.uniform(-400, 400), 0, ms, 'linear'),
+        ])
+        target(f'p{i}', [move('', 'fillAlpha', 1, 0, ms * 0.62, ms * 0.38, 'linear')])
+    size = 200 if big else 110
+    inner = re.sub(r'\d+\.\d{3,}', lambda m: f'{float(m[0]):.2f}', '\n'.join(parts))
+    joined = '\n'.join(moves)
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by modules/lizen-widgets/scripts/gen_layouts.py. -->
+<animated-vector {NS} xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="{size}dp" android:height="{size}dp" android:viewportWidth="100" android:viewportHeight="100">
+{inner}
+        </vector>
+    </aapt:attr>
+{joined}
+</animated-vector>
+'''
+
+
+# A progress spinner is the one widget view that starts an animation by itself when it is shown.
+BURST = """<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by modules/lizen-widgets/scripts/gen_layouts.py. Confetti, shown for a second after a tick. -->
+<ProgressBar {NS} {MM} android:importantForAccessibility="no" android:indeterminate="true" android:indeterminateOnly="true" android:indeterminateDrawable="@drawable/{name}" android:indeterminateTint="@null" />
+"""
+
+
+def burst_spot(id_, layout, box):
+    """Where confetti can appear; empty (and free) until it is first shown."""
+    return f'<ViewStub android:id="@+id/{id_}" android:inflatedId="@id/{id_}" {box} android:layout="@layout/{layout}" android:visibility="gone" />'
+
+
 def drawables():
     d = {}
     corners = '    <corners android:radius="24dp" />'
@@ -266,6 +388,10 @@ def drawables():
     d['lz_ic_flame'] = vector(
         fill('M12,2.5c0.6,3.2 4.8,5.6 4.8,10.3A4.8,4.8 0 0,1 12,17.6a4.8,4.8 0 0,1 -4.8,-4.8c0,-2.2 1.1,-3.6 2.2,-4.8 0.2,1.6 0.9,2.6 2,3.1 -0.3,-2.8 0.1,-5.6 0.6,-8.6z')
         + '\n' + fill('M12,21.5a3.4,3.4 0 0,1 -3.4,-3.4c0,-1.6 1.6,-2.9 3.4,-4.6 1.8,1.7 3.4,3 3.4,4.6a3.4,3.4 0 0,1 -3.4,3.4z', 0.55))
+    d['lz_ic_fire'] = vector(fill(
+        'M13.5,0.67s0.74,2.65 0.74,4.8c0,2.06 -1.35,3.73 -3.41,3.73 -2.07,0 -3.63,-1.67 -3.63,-3.73l0.03,-0.36C5.21,7.51 4,10.62 4,14'
+        'c0,4.42 3.58,8 8,8s8,-3.58 8,-8C20,8.61 17.41,3.8 13.5,0.67zM11.71,19c-1.78,0 -3.22,-1.4 -3.22,-3.14 0,-1.62 1.05,-2.76 2.81,-3.12'
+        ' 1.77,-0.36 3.6,-1.21 4.62,-2.58 0.39,1.29 0.59,2.65 0.59,4.04 0,2.65 -2.15,4.8 -4.8,4.8z'))
     # Checkbox states (see svg.ts checkSvg): each drawn white and tinted from code.
     d['lz_ck_ring'] = vector(stroke(circle(12, 12, 10), 2))
     d['lz_ck_disc'] = vector(fill(circle(12, 12, 11)))
@@ -283,15 +409,19 @@ def drawables():
     d['lz_cell_a'] = vector(f'    <group>\n{clip}\n    {fill("M0,0 L24,0 L0,24 Z")}\n    </group>')
     d['lz_cell_b'] = vector(f'    <group>\n{clip}\n    {fill("M24,0 L24,24 L0,24 Z")}\n    </group>')
     d['lz_cell_ring'] = vector(stroke(rounded_rect(1, 1, 23, 23, 5.4), 2))
+    d['lz_burst'] = burst(16, 26, 44, 12, 850, big=False)
+    d['lz_party'] = burst(40, 16, 47, 16, 1500, big=True)
     for name, xml in d.items():
         write(f'drawable/{name}.xml', xml)
+    for name in ('lz_burst', 'lz_party'):
+        write(f'layout/{name}.xml', BURST.format(NS=NS, MM=MM, name=name))
 
 
 def main():
     drawables()
-    widgets = {'lz_today': today, 'lz_board': board}
+    widgets = {'lz_today': (today, 'TodayIds', 'lz_t_'), 'lz_board': (board, 'BoardIds', 'lz_b_'), 'lz_habit': (habit, 'HabitIds', 'lz_h_')}
     kt_classes = []
-    for name, fn in widgets.items():
+    for name, (fn, cls, prefix) in widgets.items():
         for shadow in (False, True):
             suffix = '_s' if shadow else ''
             # "Match phone": both copies, Android shows the right one.
@@ -302,7 +432,7 @@ def main():
             # A chosen theme: only that copy (half the views to draw).
             write(f'layout/{name}_light{suffix}.xml', with_shadow(wrap(fn('l', 'visible'), 'Light theme.'), shadow))
             write(f'layout/{name}_dark{suffix}.xml', with_shadow(wrap(fn('d', 'visible'), 'Dark theme.'), shadow))
-        kt_classes.append((name, ids_of(fn('l', 'visible'))))
+        kt_classes.append((cls, prefix, ids_of(fn('l', 'visible'))))
     write('layout/lz_row.xml', with_shadow(ROW, False))
     write('layout/lz_row_s.xml', with_shadow(ROW, True))
 
@@ -310,9 +440,7 @@ def main():
     out = ['// Generated by modules/lizen-widgets/scripts/gen_layouts.py: the view ids of',
            '// each copy (light _l, dark _d) of the native widgets\' layouts.',
            'package com.lizen.tracker.nativewidget', '', '@Suppress("PropertyName", "unused")']
-    for name, ids in kt_classes:
-        cls = 'TodayIds' if name == 'lz_today' else 'BoardIds'
-        prefix = 'lz_t_' if name == 'lz_today' else 'lz_b_'
+    for cls, prefix, ids in kt_classes:
         fields = [i[len(prefix):-2] for i in ids]
         out.append(f'internal class {cls}(')
         out += [f'  val {f}: Int,' for f in fields]

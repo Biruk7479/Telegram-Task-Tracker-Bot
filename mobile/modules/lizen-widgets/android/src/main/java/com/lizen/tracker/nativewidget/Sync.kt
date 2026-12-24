@@ -11,6 +11,9 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import android.os.SystemClock
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -27,6 +30,12 @@ internal object Sync {
   private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "lizen-sync") }
   private var current: Future<*>? = null
   private var again = false
+  private var doneAt = 0L
+
+  /** The sync that is running now; or a new one, unless one has already ended since `since` (elapsedRealtime). */
+  fun join(context: Context, since: Long): Future<*>? = synchronized(this) {
+    current ?: if (doneAt > since) null else kick(context)
+  }
 
   fun kick(context: Context): Future<*> {
     val ctx = context.applicationContext
@@ -41,6 +50,7 @@ internal object Sync {
       synchronized(this) {
         if (!again) {
           current = null
+          doneAt = SystemClock.elapsedRealtime()
           return
         }
         again = false
@@ -120,6 +130,7 @@ internal object Sync {
     if (Store.outbox(ctx).isEmpty()) SyncJob.cancel(ctx) else SyncJob.schedule(ctx)
     redraw(ctx)
     if (sent > 0) OtherWidgets.poke(ctx)
+    if (r.ok && Render.ids(ctx, Render.HABIT).isNotEmpty() && Habits.stale(ctx) && Habits.fetch(ctx)) redraw(ctx)
   }
 
   private fun isBoard(text: String) = try {
@@ -169,17 +180,25 @@ internal object Http {
   }
 }
 
-/** Retries a sync once the phone is online again, when a tick could not be sent. */
+/**
+ * Two jobs: one keeps the process running while a sync that has just started
+ * finishes, the other retries once the phone is online again when a tick could
+ * not be sent.
+ */
 class SyncJob : JobService() {
   override fun onStartJob(params: JobParameters): Boolean {
     val ctx = applicationContext
+    val retry = params.jobId == RETRY
     Thread {
       try {
-        Sync.kick(ctx).get(25, TimeUnit.SECONDS)
+        val job = if (retry) Sync.kick(ctx) else Sync.join(ctx, params.extras.getLong(SINCE))
+        job?.get(25, TimeUnit.SECONDS)
       } catch (_: Exception) {
-        // Retried below if ticks are still waiting.
+        // Retried if ticks are still waiting.
       }
-      jobFinished(params, Store.outbox(ctx).isNotEmpty())
+      val waiting = Store.outbox(ctx).isNotEmpty()
+      if (waiting && !retry) schedule(ctx)
+      jobFinished(params, waiting && retry)
     }.start()
     return true
   }
@@ -187,14 +206,32 @@ class SyncJob : JobService() {
   override fun onStopJob(params: JobParameters) = true
 
   companion object {
-    private const val ID = 0x4C5A0001
+    private const val RETRY = 0x4C5A0001
+    private const val NOW = 0x4C5A0002
+    private const val SINCE = "since"
+
+    fun now(ctx: Context) {
+      try {
+        val js = ctx.getSystemService(JobScheduler::class.java) ?: return
+        if (js.getPendingJob(NOW) != null) return
+        fun job(expedited: Boolean) = JobInfo.Builder(NOW, ComponentName(ctx, SyncJob::class.java))
+          .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+          .setExtras(PersistableBundle().apply { putLong(SINCE, SystemClock.elapsedRealtime()) })
+          .apply { if (expedited && Build.VERSION.SDK_INT >= 31) setExpedited(true) }
+          .build()
+        // Out of its quota of urgent jobs: an ordinary one.
+        if (js.schedule(job(true)) != JobScheduler.RESULT_SUCCESS) js.schedule(job(false))
+      } catch (_: Exception) {
+        // The sync itself is already running.
+      }
+    }
 
     fun schedule(ctx: Context) {
       try {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
-        if (js.getPendingJob(ID) != null) return
+        if (js.getPendingJob(RETRY) != null) return
         js.schedule(
-          JobInfo.Builder(ID, ComponentName(ctx, SyncJob::class.java))
+          JobInfo.Builder(RETRY, ComponentName(ctx, SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setMinimumLatency(20_000)
             .setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
@@ -207,7 +244,7 @@ class SyncJob : JobService() {
 
     fun cancel(ctx: Context) {
       try {
-        ctx.getSystemService(JobScheduler::class.java)?.cancel(ID)
+        ctx.getSystemService(JobScheduler::class.java)?.cancel(RETRY)
       } catch (_: Exception) {
       }
     }

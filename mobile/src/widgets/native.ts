@@ -1,4 +1,4 @@
-// The bridge to the native widgets, "My today" and "Everything"
+// The bridge to the native widgets, "My today", "Everything" and "One task"
 // (modules/lizen-widgets). They draw and tick by themselves, in their own
 // process, without JavaScript, which is what makes a tick on them instant.
 // The app hands them what they cannot work out alone: the login, the look
@@ -13,7 +13,7 @@ import { makeLook, type Color, type Look } from './look';
 import { TEXT_SCALE, type WidgetPrefs } from './prefs';
 
 /** Widgets drawn natively: the JavaScript widget code must leave these alone. */
-export const NATIVE_WIDGETS: readonly string[] = ['Today', 'Board'];
+export const NATIVE_WIDGETS: readonly string[] = ['Today', 'Board', 'Habit'];
 
 const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0').toUpperCase();
 
@@ -124,5 +124,17 @@ export function clearNativeWidgetLog() {
     LizenWidgets?.clearLog();
   } catch {
     // Nothing to clear.
+  }
+}
+
+/** True when this build has the one-task widget (Android, not the preview). */
+export const canPinHabit = !!LizenWidgets;
+
+/** Asks the launcher to place a one-task widget, already set to this task. */
+export async function pinHabit(taskId: string, name: string): Promise<boolean> {
+  try {
+    return !!(await LizenWidgets?.pinHabit(taskId, name));
+  } catch {
+    return false;
   }
 }

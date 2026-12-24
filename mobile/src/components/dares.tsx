@@ -8,7 +8,7 @@ import { addDare, completeOwedDare, deleteDare, fetchDares, updateDare } from '.
 import type { Session } from '../lib/storage';
 import { type as size, usePalette } from '../lib/theme';
 import type { Dare, OwedDare } from '../lib/types';
-import { Button, Card, T } from './ui';
+import { Button, Card, Icon, T } from './ui';
 
 const SHOWN = 6;
 
@@ -101,17 +101,17 @@ export function DaresCard({ session }: { session: Session }) {
 
   return (
     <Card style={{ gap: 10 }}>
-      <T bold size={size.lg}>🎲 Dares</T>
+      <T bold>Dares</T>
       <T size={size.sm} muted>The lower score on Monday 06:00 gets one of these at random. You can both change the list.</T>
 
       {owed.map((o) => (
         <View key={`${o.userId}-${o.index}`} style={[styles.owed, { borderColor: p.danger }]}>
           <View style={{ flex: 1 }}>
-            <T size={size.xs} bold color={p.danger}>🚨 {o.name.toUpperCase()} OWES</T>
+            <T size={size.xs} bold color={p.danger}>{o.name} owes</T>
             <T size={size.sm}>{o.dare}</T>
           </View>
           <Pressable disabled={busy} onPress={() => markDone(o)} style={[styles.doneBtn, { backgroundColor: p.good }]}>
-            <T size={size.sm} bold color="#fff">✓ Done</T>
+            <T size={size.sm} bold color="#fff">Done</T>
           </Pressable>
         </View>
       ))}
@@ -142,8 +142,8 @@ export function DaresCard({ session }: { session: Session }) {
                 <T size={size.sm}>{d.text}</T>
                 {d.addedByName ? <T size={size.xs} muted>added by {d.addedByName}</T> : null}
               </Pressable>
-              <Pressable hitSlop={8} onPress={() => setEditing({ id: d._id, text: d.text })} style={styles.icon}><T size={size.sm}>✏️</T></Pressable>
-              <Pressable hitSlop={8} disabled={busy} onPress={() => remove(d)} style={styles.icon}><T size={size.sm}>🗑️</T></Pressable>
+              <Pressable hitSlop={8} onPress={() => setEditing({ id: d._id, text: d.text })} accessibilityLabel="Edit dare" style={styles.icon}><Icon name="create-outline" size={19} /></Pressable>
+              <Pressable hitSlop={8} disabled={busy} onPress={() => remove(d)} accessibilityLabel="Remove dare" style={styles.icon}><Icon name="trash-outline" size={19} /></Pressable>
             </>
           )}
         </View>
@@ -162,7 +162,7 @@ export function DaresCard({ session }: { session: Session }) {
           onSubmitEditing={add}
           placeholder="A new dare…"
           placeholderTextColor={p.muted}
-          style={[input, { flex: 1 }]}
+          style={[input, { flex: 1, minWidth: 0 }]}
         />
         <Button label="Add" onPress={add} disabled={busy || !newText.trim()} />
       </View>

@@ -39,6 +39,7 @@
             <TextView android:id="@+id/lz_t_noticetitle_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="16sp" android:gravity="center" android:textStyle="bold" />
             <TextView android:id="@+id/lz_t_noticebody_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:gravity="center" android:layout_marginTop="2dp" android:textSize="13sp" />
         </LinearLayout>
+        <ViewStub android:id="@+id/lz_t_party_l" android:inflatedId="@id/lz_t_party_l" android:layout_width="match_parent" android:layout_height="match_parent" android:layout="@layout/lz_party" android:visibility="gone" />
     </FrameLayout>
     <FrameLayout android:id="@+id/lz_t_root_d" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
         <ImageView android:id="@+id/lz_t_bg_d" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/lz_round_fill" />
@@ -78,5 +79,6 @@
             <TextView android:id="@+id/lz_t_noticetitle_d" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="16sp" android:gravity="center" android:textStyle="bold" />
             <TextView android:id="@+id/lz_t_noticebody_d" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:gravity="center" android:layout_marginTop="2dp" android:textSize="13sp" />
         </LinearLayout>
+        <ViewStub android:id="@+id/lz_t_party_d" android:inflatedId="@id/lz_t_party_d" android:layout_width="match_parent" android:layout_height="match_parent" android:layout="@layout/lz_party" android:visibility="gone" />
     </FrameLayout>
 </FrameLayout>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:configure="com.lizen.tracker.nativewidget.HabitPickerActivity"
+    android:widgetFeatures="reconfigurable"
+    android:description="@string/lz_habit_description"
+    android:initialLayout="@layout/lz_habit_preview"
+    android:previewLayout="@layout/lz_habit_preview"
+    android:updatePeriodMillis="3600000"
+    android:widgetCategory="home_screen" />

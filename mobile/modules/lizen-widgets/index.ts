@@ -12,6 +12,8 @@ interface LizenWidgetsNative {
   cachedBoard(): string | null;
   /** Problems the widget ran into, newest first, as a JSON list of lines. */
   log(): string;
+  /** Asks the launcher to place a one-task widget for this task. False when it cannot. */
+  pinHabit(taskId: string, name: string): Promise<boolean>;
   clearLog(): void;
 }
 

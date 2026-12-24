@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 import { ApiError, fetchBoard, login as apiLogin } from './api';
 import { applyLocally, replaceOccurrence } from './local';
+import { forgetRemote } from './remote-cache';
 import { applyOutbox, enqueue, flushOutbox, loadOutbox } from './outbox';
 import { clearSession, loadSession, normalizeServerUrl, saveSession, type Session } from './storage';
 import type { Action, Board, Member, Occurrence } from './types';
@@ -22,6 +23,8 @@ interface Store {
   refreshing: boolean;
   /** Ticks saved on the phone that the server has not confirmed yet. */
   syncing: number;
+  /** Goes up each time the server's state arrives; screens reload their own data on it. */
+  revision: number;
   me: Member | null;
   partner: Member | null;
   login: (serverUrl: string, password: string) => Promise<void>;
@@ -39,6 +42,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(0);
+  const [revision, setRevision] = useState(0);
   // Callbacks read the session through a ref so they stay stable across renders.
   const sessionRef = useRef<Session | null>(null);
   useEffect(() => {
@@ -48,6 +52,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const handleError = useCallback(async (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
       await clearSession();
+      forgetRemote();
       setSession(null);
       setBoard(null);
       setError('Your login expired. Please log in again.');
@@ -73,6 +78,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const shown = applyOutbox(fresh, s.user.telegramId, outbox);
       setSyncing(outbox.length);
       setBoard(shown);
+      setRevision((n) => n + 1);
       setError(null);
       refreshWidgets(s, shown);
       syncNotifications(s, shown);
@@ -128,6 +134,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await clearSession();
+    forgetRemote();
     setSession(null);
     setBoard(null);
     refreshWidgets(null);
@@ -136,10 +143,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const act = useCallback(async (o: Occurrence, action: Action, amount = 1) => {
     const s = sessionRef.current;
     if (!s) return;
-    Haptics.impactAsync(action === 'done' || action === 'progress'
-      ? Haptics.ImpactFeedbackStyle.Light
-      : Haptics.ImpactFeedbackStyle.Medium);
-    setBoard((b) => (b ? replaceOccurrence(b, applyLocally(o, action, amount)) : b));
+    const next = applyLocally(o, action, amount);
+    // Finishing a task has its own feel; everything else is a plain tap.
+    const felt = next.status === 'done' && o.status !== 'done'
+      ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      : Haptics.impactAsync(action === 'done' || action === 'progress' ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium);
+    felt.catch(() => {});
+    setBoard((b) => (b ? replaceOccurrence(b, next) : b));
     // Saved first, so the tick survives a slow server or no signal; refresh sends it.
     await enqueue({ taskId: o.taskId, date: o.date, action, amount });
     setSyncing((n) => n + 1);
@@ -149,8 +159,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Store>(() => {
     const me = board?.members.find((m) => m.userId === session?.user.telegramId) ?? null;
     const partner = board?.members.find((m) => m.userId !== session?.user.telegramId) ?? null;
-    return { ready, session, board, error, refreshing, syncing, me, partner, login, logout, refresh, act };
-  }, [ready, session, board, error, refreshing, syncing, login, logout, refresh, act]);
+    return { ready, session, board, error, refreshing, syncing, revision, me, partner, login, logout, refresh, act };
+  }, [ready, session, board, error, refreshing, syncing, revision, login, logout, refresh, act]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

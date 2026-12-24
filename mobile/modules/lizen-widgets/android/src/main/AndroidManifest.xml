@@ -33,6 +33,32 @@
     </receiver>
 
     <receiver
+      android:name="com.lizen.tracker.widget.Habit"
+      android:exported="false"
+      android:label="@string/lz_habit_label"
+      android:process=":widget">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/lz_widget_habit_info" />
+    </receiver>
+
+    <!-- Opened by the launcher when that widget is placed, so it must be exported.
+         It only ever sets which task one of our own widgets shows. -->
+    <activity
+      android:name="com.lizen.tracker.nativewidget.HabitPickerActivity"
+      android:excludeFromRecents="true"
+      android:exported="true"
+      android:label="@string/lz_habit_pick"
+      android:process=":widget"
+      android:taskAffinity=""
+      android:theme="@style/LzPicker">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+      </intent-filter>
+    </activity>
+
+    <receiver
       android:name="com.lizen.tracker.nativewidget.ActionReceiver"
       android:exported="false"
       android:process=":widget" />

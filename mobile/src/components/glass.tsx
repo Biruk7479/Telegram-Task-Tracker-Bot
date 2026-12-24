@@ -67,7 +67,7 @@ export function GlassProvider({ children }: { children: ReactNode }) {
 // The frosted fill for a rounded container: put it first inside the container.
 // Follows the chosen style: solid = opaque card, glass = clear translucent
 // pane, blur = frosted pane that blurs the backdrop.
-export function GlassFill({ strong }: { strong?: boolean }) {
+export function GlassFill({ strong, plain }: { strong?: boolean; plain?: boolean }) {
   const p = usePalette();
   const { surface } = useThemeMode();
   const target = useContext(GlassContext);
@@ -77,7 +77,7 @@ export function GlassFill({ strong }: { strong?: boolean }) {
   }
   return (
     <>
-      {target && surface === 'blur' && BLUR_SUPPORTED ? (
+      {target && !plain && surface === 'blur' && BLUR_SUPPORTED ? (
         <BlurView
           blurTarget={target}
           blurMethod="dimezisBlurViewSdk31Plus"

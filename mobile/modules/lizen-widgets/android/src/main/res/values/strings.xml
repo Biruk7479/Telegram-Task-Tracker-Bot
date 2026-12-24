@@ -4,4 +4,8 @@
   <string name="lz_today_description">Your checklist — tap a circle to tick it, tap again to untick</string>
   <string name="lz_board_label">Lizen · Everything</string>
   <string name="lz_board_description">Scores, both checklists, the week and savings</string>
+  <string name="lz_habit_label">Lizen · One task</string>
+  <string name="lz_habit_description">One square for one task: tap to tick it, and keep the streak going</string>
+  <string name="lz_habit_pick">Which task?</string>
+  <style name="LzPicker" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
 </resources>

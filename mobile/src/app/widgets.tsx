@@ -1,29 +1,31 @@
 // The Widgets screen: live previews of every home-screen widget over a sample
 // wallpaper, all the look settings (theme, background, transparency, accent,
 // text size, finished tasks), one-tap "add to home screen", the sync state of
-// ticks made from widgets, and app updates.
+// ticks made from widgets.
 import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { requestPinWidget, WidgetPreview } from 'react-native-android-widget';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ColorPicker } from '../../components/ColorPicker';
-import { Button, Card, Chip, T } from '../../components/ui';
-import { clearWidgetLog, loadWidgetLog } from '../../lib/outbox';
-import { useStore } from '../../lib/store';
-import { type as size, usePalette } from '../../lib/theme';
-import { currentVersion, downloadPageUrl, useUpdateCheck } from '../../lib/updates';
-import { WIDGET_INFO, WIDGETS, type WidgetName } from '../../widgets/components';
-import { loadMonth } from '../../widgets/data';
-import type { RangeReport } from '../../lib/types';
-import { makeLook } from '../../widgets/look';
+import { ColorPicker } from '../components/ColorPicker';
+import { usePull } from '../components/pull';
+import { Button, Card, Chip, IconButton, ScreenHeader, T } from '../components/ui';
+import { clearWidgetLog, loadWidgetLog } from '../lib/outbox';
+import { useHabits } from '../lib/remote';
+import { useStore } from '../lib/store';
+import { type as size, usePalette } from '../lib/theme';
+import { WIDGET_INFO, WIDGETS, type WidgetName } from '../widgets/components';
+import { loadMonth } from '../widgets/data';
+import type { RangeReport } from '../lib/types';
+import { makeLook } from '../widgets/look';
 import {
   ACCENTS, DEFAULT_PREFS, loadWidgetPrefs, saveWidgetPrefs, SOLID_PRESETS,
   type AccentName, type TextSize, type WidgetBackground, type WidgetPrefs, type WidgetTheme,
-} from '../../widgets/prefs';
-import { refreshWidgets } from '../../widgets/refresh';
+} from '../widgets/prefs';
+import { refreshWidgets } from '../widgets/refresh';
 
-const ORDER: WidgetName[] = ['Today', 'Next', 'Progress', 'Together', 'Board', 'Duel', 'Partner', 'Week', 'Month'];
+const ORDER: WidgetName[] = ['Habit', 'Today', 'Next', 'Progress', 'Together', 'Board', 'Duel', 'Partner', 'Week', 'Month'];
 const WALLPAPERS: [string, string, string][] = [
   ['#5B7CFA', '#9B6BFF', '#F58BB4'],
   ['#0F2027', '#203A43', '#2C5364'],
@@ -126,7 +128,7 @@ export default function WidgetsScreen() {
   const { width } = useWindowDimensions();
   const { board, session, syncing, refresh, refreshing } = useStore();
   const [prefs, setPrefs] = useState<WidgetPrefs>(DEFAULT_PREFS);
-  const [selected, setSelected] = useState<WidgetName>('Today');
+  const [selected, setSelected] = useState<WidgetName>('Habit');
   const [wallpaper, setWallpaper] = useState(0);
   const [previewDark, setPreviewDark] = useState(false);
   const [log, setLog] = useState<string[]>([]);
@@ -134,7 +136,6 @@ export default function WidgetsScreen() {
   const [month, setMonth] = useState<RangeReport | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const update = useUpdateCheck();
 
   useEffect(() => {
     loadWidgetPrefs().then(setPrefs);
@@ -161,6 +162,13 @@ export default function WidgetsScreen() {
     }, 150);
   }, [prefs, session, board]);
 
+  // The task shown in the one-task preview, with its real streak.
+  const { report } = useHabits();
+  const pull = usePull();
+  const mine = board?.members.find((m) => m.userId === session?.user.telegramId);
+  const sample = mine?.items.find((i) => i.status === 'done') ?? mine?.items[0];
+  const streak = sample ? report?.habits.find((h) => h.taskIds.includes(sample.taskId))?.people[sample.userId]?.streak : undefined;
+
   const info = WIDGET_INFO[selected];
   const previewW = Math.min(width - 56, info.width);
   const previewH = Math.round(info.height * (previewW / info.width));
@@ -168,32 +176,23 @@ export default function WidgetsScreen() {
   const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && previewDark);
   const look = makeLook(prefs, dark, meIndex);
   const Component = WIDGETS[selected];
-  const data = { board, meId: session?.user.telegramId ?? null, month, syncing };
+  const data = { board, meId: session?.user.telegramId ?? null, month, syncing, streak };
   const ownColor = meIndex === 0 ? p.zen : p.lily;
 
   const pin = async () => {
     const ok = await requestPinWidget({ widgetName: selected }).catch(() => false);
     setPinNote(ok
-      ? 'Check your home screen to place it.'
+      ? selected === 'Habit' ? 'Place it on your home screen, then tap it to choose the task.' : 'Check your home screen to place it.'
       : 'Your launcher does not support this — long-press the home screen → Widgets → Lizen.');
   };
 
   return (
-    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: 'transparent' }}>
-      <ScrollView contentContainerStyle={styles.page} scrollEnabled={!dragging}>
-        <View>
-          <T size={size.xl} bold>Widgets</T>
-          <T size={size.sm} muted>Tick tasks right from your home screen</T>
-        </View>
-
-        {update.available && update.release ? (
-          <Pressable onPress={() => Linking.openURL(downloadPageUrl())}>
-            <Card style={[styles.updateCard, { borderColor: p.good }]}>
-              <T bold>⬆️ Update available — v{update.release.version}</T>
-              <T size={size.sm} muted>You have v{currentVersion()}. Tap to download; it installs over this one.</T>
-            </Card>
-          </Pressable>
-        ) : null}
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: 'transparent' }}>
+      <ScrollView contentContainerStyle={styles.page} scrollEnabled={!dragging} refreshControl={pull}>
+        <ScreenHeader
+          title="Widgets"
+          left={<IconButton name="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))} />}
+        />
 
         {/* Gallery */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -221,7 +220,7 @@ export default function WidgetsScreen() {
             ))}
             {prefs.theme === 'system' ? (
               <Pressable onPress={() => setPreviewDark((d) => !d)} style={styles.modePill}>
-                <T size={size.xs} bold color="#fff">{previewDark ? '🌙 Dark' : '☀️ Light'}</T>
+                <T size={size.xs} bold color="#fff">{previewDark ? 'Dark' : 'Light'}</T>
               </Pressable>
             ) : null}
           </View>
@@ -231,7 +230,7 @@ export default function WidgetsScreen() {
           <T bold>{info.label}</T>
           <T size={size.sm} muted>{info.description}</T>
         </View>
-        <Button label="＋ Add to home screen" onPress={pin} />
+        <Button label="Add to home screen" onPress={pin} />
         {pinNote ? <T size={size.sm} muted>{pinNote}</T> : null}
 
         {/* Look */}
@@ -290,7 +289,7 @@ export default function WidgetsScreen() {
           <T size={size.sm} muted>
             {syncing
               ? `${syncing} tick${syncing === 1 ? '' : 's'} saved on this phone, waiting for the server. They're already counted on your widgets.`
-              : 'Everything you ticked has reached the server. ✓'}
+              : 'Everything you ticked has reached the server.'}
           </T>
           <Button label={refreshing ? 'Sending…' : 'Send now & refresh widgets'} kind="ghost" onPress={async () => { await refresh(); setLog(await loadWidgetLog()); }} />
           {log.length ? (
@@ -315,16 +314,6 @@ export default function WidgetsScreen() {
           <Button label="Open Lizen's settings" kind="ghost" onPress={() => Linking.openSettings()} />
         </Card>
 
-        {/* App */}
-        <Card style={{ gap: 8 }}>
-          <T bold size={size.lg}>App</T>
-          <T size={size.sm} muted>Lizen v{currentVersion()}{update.release && !update.available ? ' · up to date' : ''}</T>
-          {update.available && update.release ? (
-            <Button label={`Update to v${update.release.version}`} onPress={() => Linking.openURL(downloadPageUrl())} />
-          ) : (
-            <Button label={update.checking ? 'Checking…' : 'Check for updates'} kind="ghost" onPress={() => update.check(true)} />
-          )}
-        </Card>
       </ScrollView>
     </SafeAreaView>
   );
@@ -342,7 +331,6 @@ const styles = StyleSheet.create({
   opacityStep: { flex: 1, height: 22, borderRadius: 6 },
   swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 2, padding: 3 },
   swatchInner: { flex: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  updateCard: { gap: 4, borderWidth: 1.5 },
   autoSwatch: { flexDirection: 'row', alignItems: 'stretch', overflow: 'hidden', borderWidth: 1 },
   ownDot: { width: 18, height: 18, borderRadius: 9, borderWidth: 2 },
 });

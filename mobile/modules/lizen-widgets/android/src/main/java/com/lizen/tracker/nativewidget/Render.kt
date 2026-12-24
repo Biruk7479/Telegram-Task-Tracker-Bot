@@ -1,6 +1,6 @@
-// Draws the two native widgets, "My today" and "Everything", straight into
-// Android's widget views: plain text, tinted shapes and a scrolling list, no
-// pictures. That is what makes a tick show at once: there is nothing to paint
+// Draws the native widgets, "My today", "Everything" and "One task", straight
+// into Android's widget views: plain text, tinted shapes and a scrolling list,
+// no pictures (except One task's streak graph, when it is made larger). That is what makes a tick show at once: there is nothing to paint
 // and save first, as the old JavaScript widgets had to.
 //
 // The design follows src/widgets/components.tsx (TodayWidget, BoardWidget).
@@ -15,6 +15,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.net.Uri
 import android.text.SpannableString
 import android.text.Spanned
@@ -32,6 +34,7 @@ import kotlin.math.roundToInt
 internal object Render {
   const val TODAY = "com.lizen.tracker.widget.Today"
   const val BOARD = "com.lizen.tracker.widget.Board"
+  const val HABIT = "com.lizen.tracker.widget.Habit"
 
   fun ids(ctx: Context, cls: String): IntArray = try {
     AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx.packageName, cls))
@@ -39,10 +42,15 @@ internal object Render {
     IntArray(0)
   }
 
-  /** Redraws every placed native widget from the saved files. Call on Work.fast only. */
-  fun all(ctx: Context, refreshing: Boolean = false) {
+  /**
+   * Redraws every placed native widget from the saved files. Call on Work.fast only.
+   * `tapped` is the one-task widget that was just touched: it goes first.
+   */
+  fun all(ctx: Context, refreshing: Boolean = false, tapped: Int = 0) {
     val mgr = AppWidgetManager.getInstance(ctx)
     val snap = Store.snapshot(ctx)
+    val habitIds = ids(ctx, HABIT)
+    if (tapped in habitIds) habits(ctx, mgr, snap, intArrayOf(tapped))
     val todayIds = ids(ctx, TODAY)
     for (id in todayIds) {
       try {
@@ -63,7 +71,23 @@ internal object Render {
         Store.log(ctx, "Could not draw Everything: ${e.message}")
       }
     }
+    habits(ctx, mgr, snap, habitIds.filter { it != tapped }.toIntArray())
     Timer.schedule(ctx, snap)
+  }
+
+  /** Only the one-task widgets. */
+  fun habits(ctx: Context) = habits(ctx, AppWidgetManager.getInstance(ctx), Store.snapshot(ctx), ids(ctx, HABIT))
+
+  private fun habits(ctx: Context, mgr: AppWidgetManager, snap: Snapshot, ids: IntArray) {
+    if (ids.isEmpty()) return
+    val report = Habits.report(ctx)
+    for (id in ids) {
+      try {
+        mgr.updateAppWidget(id, habit(ctx, mgr, id, snap, report))
+      } catch (e: Exception) {
+        Store.log(ctx, "Could not draw One task: ${e.message}")
+      }
+    }
   }
 
   // ---------- sizes and looks ----------
@@ -109,6 +133,12 @@ internal object Render {
     "light" -> if (shadow) R.layout.lz_board_light_s else R.layout.lz_board_light
     "dark" -> if (shadow) R.layout.lz_board_dark_s else R.layout.lz_board_dark
     else -> if (shadow) R.layout.lz_board_s else R.layout.lz_board
+  }
+
+  private fun habitLayout(theme: String, shadow: Boolean) = when (theme) {
+    "light" -> if (shadow) R.layout.lz_habit_light_s else R.layout.lz_habit_light
+    "dark" -> if (shadow) R.layout.lz_habit_dark_s else R.layout.lz_habit_dark
+    else -> if (shadow) R.layout.lz_habit_s else R.layout.lz_habit
   }
 
   // ---------- small helpers ----------
@@ -224,6 +254,7 @@ internal object Render {
     widgetId: Int, v: Char, widthDp: Int, heightDp: Int, s: Float, refreshing: Boolean,
   ) {
     rv.card(ids.bg, ids.bgtop, ids.border, look)
+    rv.show(ids.party, Burst.now()?.wholeDay == true)
     val open = Intents.openApp(ctx)
     val notice = notice(snap)
     rv.show(ids.content, notice == null)
@@ -298,6 +329,7 @@ internal object Render {
     widgetId: Int, heightDp: Int, s: Float, refreshing: Boolean,
   ) {
     rv.card(ids.bg, ids.bgtop, ids.border, look)
+    rv.show(ids.party, Burst.now()?.wholeDay == true)
     val open = Intents.openApp(ctx)
     val notice = notice(snap)
     rv.show(ids.content, notice == null)
@@ -411,7 +443,166 @@ internal object Render {
     val name: Int, val pts: Int, val track: Int, val fill: Int, val label: Int, val rows: Int, val more: Int,
   )
 
-  // ---------- one task row (both widgets) ----------
+  // ---------- One task ----------
+
+  private const val FIRE = 0xFFF0812B.toInt()
+  private const val WIDE = 130
+  private val DAY_NAMES = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+  private fun habit(ctx: Context, mgr: AppWidgetManager, id: Int, snap: Snapshot, report: HabitReport?): RemoteViews {
+    val config = snap.config
+    val theme = config?.theme ?: "system"
+    val rv = RemoteViews(ctx.packageName, habitLayout(theme, shadow(config)))
+    val (w, h) = sizeDp(ctx, mgr, id, 70, 80)
+    val choice = Habits.choice(ctx, id) ?: Habits.adoptExpected(ctx, id)
+    val view = choice?.let { Habits.view(snap, report, it) }
+    for (v in variants(theme)) drawHabit(ctx, rv, if (v == 'l') HabitIds.L else HabitIds.D, look(config, v), snap, id, w, h, choice, view, report != null)
+    return rv
+  }
+
+  private fun drawHabit(
+    ctx: Context, rv: RemoteViews, ids: HabitIds, look: Look, snap: Snapshot,
+    widgetId: Int, w: Int, h: Int, choice: HabitChoice?, view: HabitView?, known: Boolean,
+  ) {
+    rv.card(ids.bg, ids.bgtop, ids.border, look)
+    val scale = snap.config?.textScale ?: 1f
+    val notice = notice(snap) ?: when {
+      choice == null -> "One task" to "Tap to choose"
+      view == null && known -> choice.name to "Not yours any more. Tap to change"
+      view == null -> "Loading…" to ""
+      else -> null
+    }
+    val large = w >= WIDE
+    val bursts = listOf(ids.burst0, ids.burst1, ids.burst2)
+    // Each shape has its own spot, so the confetti comes out of the circle.
+    fun burst(at: Int?) = bursts.forEach { rv.show(it, it == at) }
+    rv.show(ids.notice, notice != null)
+    if (notice != null) {
+      burst(null)
+      rv.show(ids.small, false)
+      rv.show(ids.large, false)
+      val ready = notice(snap) == null
+      // A one-by-one square only has room for one short line of it.
+      val brief = when {
+        large -> notice.first
+        !ready && notice.second.isNotEmpty() -> "Open Lizen"
+        choice == null -> "Tap to choose"
+        view == null && known -> "Choose again"
+        else -> notice.first
+      }
+      rv.text(ids.noticetitle, brief, look.text, (if (large) 12.5f else 11.5f) * scale)
+      rv.text(ids.noticebody, notice.second, look.sub, 10.5f * scale)
+      rv.show(ids.noticebody, large && notice.second.isNotEmpty() && h >= 60)
+      rv.setOnClickPendingIntent(ids.notice, if (ready) Intents.chooseTask(ctx, widgetId) else Intents.openApp(ctx))
+      return
+    }
+    val task = view!!
+    val item = task.item
+    val bursting = item != null && item.taskId == Burst.now()?.taskId
+    val tap = if (item != null) Intents.tick(ctx, item.taskId, item.date, widgetId) else Intents.openHabit(ctx, task.key)
+    rv.show(ids.small, !large)
+    rv.show(ids.large, large)
+    rv.setContentDescription(ids.root, "${task.name}, streak ${task.streak}, ${if (item == null) "not due today" else if (item.status == "done") "done" else "not done yet"}")
+    val fire = if (task.streak > 0) FIRE else look.sub
+
+    val px = ctx.resources.displayMetrics.density
+    fun pad(id: Int, side: Int, top: Int, bottom: Int) = rv.setViewPadding(id, (side * px).toInt(), (top * px).toInt(), (side * px).toInt(), (bottom * px).toInt())
+
+    if (!large) {
+      // Short squares give the room to the circle: smaller text, and no name on the shortest.
+      val short = h < 92
+      val named = h >= 66
+      val twoLines = h >= 108 && task.name.length > 9
+      pad(ids.small, if (short) 4 else 5, if (short) 5 else 8, if (short) 4 else 7)
+      val nameDp = (if (short || w < 64) 10f else 11f) * scale
+      val streakDp = (if (short) 10.5f else 12f) * scale
+      val textH = (if (named) 3f + nameDp * 1.18f * (if (twoLines) 2 else 1) else 0f) + 1f + streakDp * 1.18f
+      circle(rv, ids.base0, ids.mark0, ids.inside0, look, task, minOf(w - 10f, h - (if (short) 9f else 15f) - textH))
+      rv.show(ids.name0, named)
+      rv.setInt(ids.name0, "setMaxLines", if (twoLines) 2 else 1)
+      rv.text(ids.name0, task.name, look.text, nameDp)
+      rv.tint(ids.flame0, fire)
+      rv.text(ids.streak0, task.streak.toString(), if (task.streak > 0) look.text else look.sub, streakDp)
+      rv.setOnClickPendingIntent(ids.small, tap)
+      burst(if (bursting) ids.burst0 else null)
+      return
+    }
+
+    val side = 12
+    val edge = if (h < 76) 5 else 12
+    pad(ids.large, side, edge, edge)
+    circle(rv, ids.base1, ids.mark1, ids.inside1, look, task, 40f)
+    val nameDp = 14f * scale
+    val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textSize = nameDp }.measureText(task.name)
+    val long = wide > w - 2 * side - 50
+    // Name and streak line, with one or two lines of name.
+    fun top(lines: Int) = maxOf(40f, (nameDp * lines + 12.5f * scale) * 1.18f + 2f)
+    val lines = if (long && h >= (if (h - 24 - top(1) - 9 >= 42) 140 else 80)) 2 else 1
+    val graphH = (h - 2 * edge - top(lines) - 9).toInt()
+    val graph = graphH >= 42
+    rv.setInt(ids.name1, "setMaxLines", lines)
+    rv.text(ids.name1, task.name, look.text, nameDp)
+    rv.tint(ids.flame1, fire)
+    val streak = "${task.streak} in a row"
+    rv.text(ids.streak1, if (w >= 190 && task.best > 0) "$streak · best ${task.best}" else streak, look.sub, 12.5f * scale)
+    rv.show(ids.graph, graph)
+    burst(if (!bursting) null else if (graph) ids.burst2 else ids.burst1)
+    if (graph) {
+      rv.setImageViewBitmap(ids.graph, HabitGraph.draw(ctx, task, look, w - 2 * side, graphH))
+      rv.setOnClickPendingIntent(ids.graph, Intents.openHabit(ctx, task.key))
+    }
+    rv.setOnClickPendingIntent(ids.top, tap)
+    rv.setOnClickPendingIntent(ids.large, if (graph) Intents.openHabit(ctx, task.key) else tap)
+  }
+
+  /** The tick itself: an accent ring to fill, the filled disc when done, grey with the next day when it is not due. */
+  private fun circle(rv: RemoteViews, base: Int, mark: Int, inside: Int, look: Look, task: HabitView, sizeDp: Float) {
+    val o = task.item
+    var text = ""
+    var showMark = false
+    when {
+      o == null -> {
+        rv.setImageViewResource(base, R.drawable.lz_ck_ring)
+        rv.tint(base, look.track)
+        text = task.next?.let { DAY_NAMES[Habits.weekIndex(Habits.dayNumber(it))] } ?: "–"
+      }
+      o.status == "done" -> {
+        rv.setImageViewResource(base, R.drawable.lz_ck_disc)
+        rv.tint(base, look.accent)
+        rv.setImageViewResource(mark, R.drawable.lz_ck_tick)
+        rv.tint(mark, look.onAccent)
+        showMark = true
+      }
+      o.status == "missed" || o.status == "ignored" -> {
+        rv.setImageViewResource(base, R.drawable.lz_ck_missed)
+        rv.tint(base, look.danger)
+      }
+      o.status == "excused" -> {
+        rv.setImageViewResource(base, R.drawable.lz_ck_excused)
+        rv.tint(base, look.accent)
+      }
+      o.target > 1 -> {
+        rv.setImageViewResource(base, R.drawable.lz_ck_ring)
+        rv.tint(base, look.track)
+        text = "${number(o.progress)}/${number(o.target)}"
+        if (o.progress > 0) {
+          rv.setImageViewResource(mark, R.drawable.lz_ck_arcs)
+          rv.tint(mark, look.accent)
+          rv.setInt(mark, "setImageLevel", kotlin.math.ceil((o.progress / o.target).coerceIn(0.08, 1.0) * 8).toInt().coerceIn(1, 8))
+          showMark = true
+        }
+      }
+      else -> {
+        rv.setImageViewResource(base, R.drawable.lz_ck_ring)
+        rv.tint(base, look.accent)
+      }
+    }
+    rv.show(mark, showMark)
+    rv.show(inside, text.isNotEmpty())
+    rv.text(inside, text, if (o == null) look.sub else look.text, (sizeDp * if (text.length > 3) 0.24f else 0.29f).coerceIn(9f, 20f))
+  }
+
+  // ---------- one task row (My today and Everything) ----------
 
   object Rows {
     fun view(ctx: Context, o: Occ, look: Look, s: Float, board: Board, mine: Boolean, color: Int, divider: Boolean, shadow: Boolean): RemoteViews {

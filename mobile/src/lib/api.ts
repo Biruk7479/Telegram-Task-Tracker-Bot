@@ -2,7 +2,7 @@
 // same functions work in the app and in the widget's headless task.
 import { cacheBoard, normalizeServerUrl, type Session } from './storage';
 import type {
-  Action, Board, Dare, Goal, Occurrence, Owner, OwedDare, RangeReport, StructureArea, Task, User, WeekReport,
+  Action, Board, Dare, Goal, HabitReport, HistoryReport, Occurrence, Owner, OwedDare, RangeReport, StructureArea, Task, User, WeekReport,
 } from './types';
 
 export class ApiError extends Error {
@@ -53,10 +53,12 @@ export const mark = (session: Session, body: { taskId: string; date?: string; ac
 export const fetchRange = (session: Session, from: string, to: string, timeoutMs?: number) =>
   request<RangeReport>(session, `/api/range?from=${from}&to=${to}`, { timeoutMs });
 
-export const fetchDay = (session: Session, date: string) =>
-  request<{ date: string; open: boolean; members: { userId: string; name: string; items: Occurrence[] }[] }>(
-    session, `/api/day?date=${date}`,
-  );
+// Every task of every day in the range, for the calendar.
+export const fetchHistory = (session: Session, from: string, to: string) =>
+  request<HistoryReport>(session, `/api/history?from=${from}&to=${to}`);
+
+// Every repeating task's whole history, for the streaks and graphs.
+export const fetchHabits = (session: Session) => request<HabitReport>(session, '/api/habits');
 
 export const fetchWeek = (session: Session, week?: string) =>
   request<WeekReport>(session, `/api/week${week ? `?week=${week}` : ''}`);

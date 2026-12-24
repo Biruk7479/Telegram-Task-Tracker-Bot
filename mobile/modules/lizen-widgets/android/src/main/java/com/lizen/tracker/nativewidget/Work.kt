@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -29,35 +30,28 @@ internal object Work {
   /** Every redraw and every outbox change, one after another, so a redraw never shows an older state over a newer one. */
   val fast = Executors.newSingleThreadExecutor { r -> Thread(r, "lizen-widget").apply { priority = Thread.MAX_PRIORITY } }
 
-  /** Waits for a sync before letting Android end a broadcast. */
-  private val waiter = Executors.newCachedThreadPool()
-
-  /** A broadcast may run for 10 seconds; leave room. */
-  private const val BUDGET_MS = 8500L
-
   private const val FRESH_MS = 10 * 60_000L
 
-  fun render(ctx: Context, refreshing: Boolean = false) {
+  /** Small things that happen a moment later. */
+  private val later = Executors.newSingleThreadScheduledExecutor()
+
+  fun render(ctx: Context, refreshing: Boolean = false, tapped: Int = 0) {
     try {
-      Render.all(ctx, refreshing)
+      Render.all(ctx, refreshing, tapped)
     } catch (e: Exception) {
       Store.log(ctx, "Could not draw the widgets: ${e.message}")
     }
   }
 
-  /** Starts a sync and ends the broadcast when it is done (or the time is up). */
-  fun syncThenFinish(ctx: Context, result: BroadcastReceiver.PendingResult?) {
-    val job = Sync.kick(ctx)
-    waiter.execute {
-      try {
-        job.get(BUDGET_MS, TimeUnit.MILLISECONDS)
-      } catch (_: Exception) {
-        // Still running: SyncJob retries if it does not finish.
-        SyncJob.schedule(ctx)
-      } finally {
-        result?.finish()
-      }
-    }
+  /**
+   * Ends the broadcast at once and syncs on. Android hands over one broadcast at
+   * a time, so holding on to it until the server answers would make the next tap
+   * wait just as long. SyncJob keeps the process running until the sync is done.
+   */
+  fun sync(ctx: Context, result: BroadcastReceiver.PendingResult?) {
+    Sync.kick(ctx)
+    SyncJob.now(ctx)
+    result?.finish()
   }
 
   /** Android asked for the widgets (added, every hour, after a reboot or an update). */
@@ -67,7 +61,8 @@ internal object Work {
       render(ctx)
       val config = Store.config(ctx)
       val stale = System.currentTimeMillis() - Store.boardFetchedAt(ctx) > FRESH_MS
-      if (config?.loggedIn == true && (stale || Store.outbox(ctx).isNotEmpty())) syncThenFinish(ctx, result) else result?.finish()
+      val habits = Render.ids(ctx, Render.HABIT).isNotEmpty() && Habits.report(ctx) == null
+      if (config?.loggedIn == true && (stale || habits || Store.outbox(ctx).isNotEmpty())) sync(ctx, result) else result?.finish()
     }
   }
 
@@ -80,8 +75,52 @@ internal object Work {
     }
   }
 
+  /** One-task widgets were taken off the home screen. */
+  fun onHabitsDeleted(context: Context, ids: IntArray) {
+    val ctx = context.applicationContext
+    fast.execute {
+      try {
+        Habits.forget(ctx, ids)
+      } catch (_: Exception) {
+        // Only leaves an unused line in the file.
+      }
+    }
+  }
+
+  /**
+   * A task just got done, and the tick is already on the screen: confetti on its
+   * widgets, then a redraw without it. Call on `fast`.
+   */
+  fun celebrate(ctx: Context, done: Done) {
+    // The other widgets only have confetti for a whole day.
+    fun draw() = if (done.wholeDay) render(ctx) else try {
+      Render.habits(ctx)
+    } catch (e: Exception) {
+      Store.log(ctx, "Could not draw One task: ${e.message}")
+    }
+    Burst.start(done)
+    draw()
+    later.schedule({ fast.execute { draw() } }, Burst.LENGTH_MS + 60, TimeUnit.MILLISECONDS)
+    // A second beat right after the tap's own tick; three when that was the whole day.
+    later.schedule({ pulse(ctx, done.wholeDay) }, 90, TimeUnit.MILLISECONDS)
+  }
+
+  private fun pulse(ctx: Context, long: Boolean) = vibrate(ctx) {
+    when {
+      long -> VibrationEffect.createWaveform(longArrayOf(0, 18, 90, 18, 90, 45), -1)
+      Build.VERSION.SDK_INT >= 29 -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+      else -> VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE)
+    }
+  }
+
   /** A short tap feel, like the app's tick. */
-  fun buzz(ctx: Context) {
+  fun buzz(ctx: Context) = vibrate(ctx) {
+    if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+    else VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+  }
+
+  private fun vibrate(ctx: Context, effect: () -> VibrationEffect) {
+    if (Build.VERSION.SDK_INT < 26) return
     try {
       val vibrator = if (Build.VERSION.SDK_INT >= 31) {
         ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -89,36 +128,56 @@ internal object Work {
         @Suppress("DEPRECATION")
         ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
       } ?: return
-      when {
-        Build.VERSION.SDK_INT >= 29 -> vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-        Build.VERSION.SDK_INT >= 26 -> vibrator.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE))
-      }
+      vibrator.vibrate(effect())
     } catch (_: Exception) {
       // No vibration is fine.
     }
   }
 }
 
+/** A task that a tap just finished. */
+internal class Done(val taskId: String, val wholeDay: Boolean)
+
+/** The confetti that is on the widgets right now, if any. */
+internal object Burst {
+  const val LENGTH_MS = 1550L
+  @Volatile private var done: Done? = null
+  @Volatile private var until = 0L
+
+  fun start(d: Done) {
+    done = d
+    until = SystemClock.elapsedRealtime() + LENGTH_MS
+  }
+
+  fun stop() {
+    done = null
+  }
+
+  fun now(): Done? = done?.takeIf { SystemClock.elapsedRealtime() < until }
+}
+
 internal object Ticks {
-  /** Saves a tap on one of your own tasks. False when there was nothing to tick. */
-  fun tap(ctx: Context, taskId: String, date: String): Boolean {
+  /** Saves a tap on one of your own tasks. Returns the task when that finished it. */
+  fun tap(ctx: Context, taskId: String, date: String): Done? {
     val snap = Store.snapshot(ctx)
-    val config = snap.config ?: return false
-    val board = snap.board ?: return false
-    if (!config.loggedIn) return false
-    val me = board.members.firstOrNull { it.userId == config.meId } ?: return false
+    val config = snap.config ?: return null
+    val board = snap.board ?: return null
+    if (!config.loggedIn) return null
+    val me = board.members.firstOrNull { it.userId == config.meId } ?: return null
     val item = (me.yesterday + me.items).firstOrNull { it.taskId == taskId && it.date == date }
     if (item == null) {
       Store.log(ctx, "Tapped a task that is no longer on today's list — refreshing")
-      return false
+      return null
     }
-    if (item.status == "void") return false
+    if (item.status == "void") return null
+    val action = Rules.tapAction(item)
     synchronized(Store.outboxLock) {
       val list = Store.outbox(ctx).toMutableList()
-      Rules.enqueue(list, Mark(taskId, date, Rules.tapAction(item), null, System.currentTimeMillis()), Sync.inFlight)
+      Rules.enqueue(list, Mark(taskId, date, action, null, System.currentTimeMillis()), Sync.inFlight)
       Store.saveOutbox(ctx, list)
     }
-    return true
+    if (item.status == "done" || Rules.apply(item, action, null).status != "done") return null
+    return Done(taskId, item.date == board.today && me.done + 1 == me.total)
   }
 }
 
@@ -128,7 +187,9 @@ internal object Intents {
   const val SYNC = "com.lizen.tracker.widget.SYNC"
   const val RENDER = "com.lizen.tracker.widget.RENDER"
   const val TIMER = "com.lizen.tracker.widget.TIMER"
+  const val PINNED = "com.lizen.tracker.widget.PINNED"
   const val TASK_ID = "taskId"
+  const val NAME = "name"
   const val DATE = "date"
 
   private const val IMMUTABLE = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -160,12 +221,38 @@ internal object Intents {
   }
 
   /** A tap on one task row of "Everything" (its own intent, told apart by the data URI). */
-  fun tick(ctx: Context, taskId: String, date: String): PendingIntent {
+  fun tick(ctx: Context, taskId: String, date: String, widgetId: Int = 0): PendingIntent {
     val intent = action(ctx, TICK)
-      .setData(Uri.parse("lizen://tick/${Uri.encode(taskId)}/${Uri.encode(date)}"))
+      .setData(Uri.parse("lizen://tick/${Uri.encode(taskId)}/${Uri.encode(date)}/$widgetId"))
+      .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
       .putExtra(TASK_ID, taskId)
       .putExtra(DATE, date)
     return PendingIntent.getBroadcast(ctx, 5, intent, IMMUTABLE)
+  }
+
+  /** Opens the list of tasks for a one-task widget. */
+  fun chooseTask(ctx: Context, widgetId: Int): PendingIntent {
+    val intent = Intent(ctx, HabitPickerActivity::class.java)
+      .setData(Uri.parse("lizen://choose/$widgetId"))
+      .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    return PendingIntent.getActivity(ctx, 7, intent, IMMUTABLE)
+  }
+
+  /** A task's own page in the app. */
+  fun openHabit(ctx: Context, key: String?): PendingIntent {
+    if (key.isNullOrEmpty()) return openApp(ctx)
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("lizen://habit/${Uri.encode(key)}"))
+      .setPackage(ctx.packageName)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return PendingIntent.getActivity(ctx, 8, intent, IMMUTABLE)
+  }
+
+  /** The launcher's answer when the app asked it to place a one-task widget. Android fills in the widget's id, so it must be mutable. */
+  fun pinned(ctx: Context, choice: HabitChoice): PendingIntent {
+    val intent = action(ctx, PINNED).putExtra(TASK_ID, choice.taskId).putExtra(NAME, choice.name)
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+    return PendingIntent.getBroadcast(ctx, 9, intent, flags)
   }
 
   fun timer(ctx: Context): PendingIntent = PendingIntent.getBroadcast(ctx, 6, action(ctx, TIMER), IMMUTABLE)
@@ -180,27 +267,41 @@ class ActionReceiver : BroadcastReceiver() {
       Intents.TICK -> {
         val taskId = intent.getStringExtra(Intents.TASK_ID) ?: ""
         val date = intent.getStringExtra(Intents.DATE) ?: ""
+        val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         Work.buzz(ctx)
         Work.fast.execute {
-          try {
+          Burst.stop()
+          val done = try {
             Ticks.tap(ctx, taskId, date)
           } catch (e: Exception) {
             Store.log(ctx, "Tap failed: ${e.message}")
+            null
           }
-          Work.render(ctx)
-          Work.syncThenFinish(ctx, result)
+          Work.render(ctx, tapped = widgetId)
+          if (done != null) Work.celebrate(ctx, done)
+          Work.sync(ctx, result)
         }
       }
       Intents.REFRESH -> Work.fast.execute {
         Work.render(ctx, refreshing = true)
-        Work.syncThenFinish(ctx, result)
+        Work.sync(ctx, result)
       }
-      Intents.SYNC -> Work.syncThenFinish(ctx, result)
+      Intents.PINNED -> Work.fast.execute {
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val taskId = intent.getStringExtra(Intents.TASK_ID)
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID && taskId != null) {
+          Habits.choose(ctx, id, HabitChoice(taskId, intent.getStringExtra(Intents.NAME) ?: ""))
+          Habits.expectDone(ctx)
+        }
+        Work.render(ctx)
+        Work.sync(ctx, result)
+      }
+      Intents.SYNC -> Work.sync(ctx, result)
       Intents.TIMER -> Work.fast.execute {
         Work.render(ctx)
         // At the start of a new day the board itself has to come from the server.
         val board = Store.board(ctx)?.first
-        if (board != null && board.today != Timer.dayKey(board.closeHour)) Work.syncThenFinish(ctx, result) else result.finish()
+        if (board != null && board.today != Timer.dayKey(board.closeHour)) Work.sync(ctx, result) else result.finish()
       }
       else -> Work.fast.execute {
         Work.render(ctx)

@@ -1,138 +1,151 @@
-// The Board: everything at once, no page scrolling. Duel on top, both of your
-// days side by side, the week, then savings / next deadline / latest activity.
-// Tap your own task to mark it (counters +1); long-press for No, Excuse, Undo.
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+// Today: the two of you around the ring, your tasks to tick, the other
+// person's list, the week, and the savings goal and next deadline.
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { DuelCard, GoalCard, ItemSheet, MemberColumn, WeekStrip } from '../../components/board';
-import { Avatar, Card, Confetti, FadeIn, T } from '../../components/ui';
-import { contribute, tapAction } from '../../lib/api';
-import { downloadPageUrl, useUpdateCheck } from '../../lib/updates';
+import { useTick } from '../../components/celebrate';
+import { usePull } from '../../components/pull';
+import { DuelCard, GoalCard, ItemSheet, MyTasks, PartnerTasks, WeekStrip } from '../../components/today';
+import { Card, FadeIn, Icon, ScreenHeader, SectionTitle, T } from '../../components/ui';
+import { contribute } from '../../lib/api';
+import { longDate, shortDate } from '../../lib/dates';
+import { useHabits } from '../../lib/remote';
 import { useStore } from '../../lib/store';
-import { memberColor, type as size, usePalette } from '../../lib/theme';
+import { type as size, usePalette } from '../../lib/theme';
 import type { Occurrence } from '../../lib/types';
-
-const FEED_ICON: Record<string, string> = { done: '✓', missed: '✕', ignored: '✕', excused: '–' };
+import { downloadPageUrl, useUpdateCheck } from '../../lib/updates';
 
 const greeting = (time: string) => {
   const h = Number(time.slice(0, 2));
   return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
-export default function BoardScreen() {
+export default function TodayScreen() {
   const p = usePalette();
-  const { board, session, me, error, refreshing, syncing, refresh, act } = useStore();
+  const { board, session, me, partner, error, refreshing, syncing, refresh } = useStore();
+  const tick = useTick();
+  const pull = usePull();
+  const { report } = useHabits();
   const update = useUpdateCheck();
   const [sheet, setSheet] = useState<Occurrence | null>(null);
-  const [burst, setBurst] = useState(0);
 
-  // Celebrate the moment your last task of the day is ticked (not on every load).
   const allDone = !!me && me.total > 0 && me.done === me.total;
-  const wasAllDone = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (wasAllDone.current === false && allDone) setBurst((n) => n + 1);
-    if (me) wasAllDone.current = allDone;
-  }, [allDone, me]);
 
-  if (!board || !session) {
+  const habitOf = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof report>['habits'][number]>();
+    report?.habits.forEach((h) => h.taskIds.forEach((id) => map.set(id, h)));
+    return map;
+  }, [report]);
+
+  if (!board || !session || !me) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: 'transparent' }]}>
-        {error ? <T muted>{error}</T> : <ActivityIndicator color={p.text} size="large" />}
+      <SafeAreaView style={styles.fill}>
+        <ScrollView contentContainerStyle={[styles.center, { flexGrow: 1, gap: 6, padding: 30 }]} refreshControl={pull}>
+          {error ? (
+            <>
+              <T muted style={{ textAlign: 'center' }}>{error}</T>
+              <T size={size.sm} muted style={{ textAlign: 'center' }}>Pull down to try again.</T>
+            </>
+          ) : <ActivityIndicator color={p.text} size="large" />}
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
   const next = board.deadlines[0];
   const goal = board.goals[0];
-  const feed = board.feed.slice(0, 3);
   const indexOf = (userId: string) => board.members.findIndex((m) => m.userId === userId);
-  const firstName = session.user.name.split(' ')[0];
+  const left = me.items.filter((o) => o.status === 'pending').length + me.yesterdayPending.filter((o) => o.status === 'pending').length;
+  const openHabit = (o: Occurrence) => {
+    const habit = habitOf.get(o.taskId);
+    if (habit) router.push({ pathname: '/habit/[key]', params: { key: habit.key } });
+  };
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.fill, { backgroundColor: 'transparent' }]}>
-      <View style={styles.page}>
-        <Pressable onPress={refresh} style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <T size={size.sm} muted>{greeting(board.now)}, {firstName}</T>
-            <T size={size.xl} bold>{allDone ? 'All done today 🎉' : 'Today'}</T>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <T size={size.sm} muted>{board.today.slice(5).replace('-', '/')} · {board.daysLeftInWeek}d left</T>
-            {refreshing
-              ? <ActivityIndicator size="small" color={p.muted} />
-              : <T size={size.sm} color={error ? p.warn : p.muted}>{syncing ? `saving ${syncing}… ↻` : error ? 'offline ↻' : '↻'}</T>}
-          </View>
-        </Pressable>
+    <SafeAreaView edges={['top']} style={styles.fill}>
+      <ScrollView
+        contentContainerStyle={styles.page}
+        showsVerticalScrollIndicator={false}
+        refreshControl={pull}
+      >
+        <ScreenHeader over={longDate(board.today)} title={allDone ? 'All done today' : `${greeting(board.now)}, ${session.user.name.split(' ')[0]}`}>
+          <Pressable accessibilityLabel="Refresh" hitSlop={10} onPress={refresh} style={styles.sync}>
+            {syncing || error ? <T size={size.xs} color={error ? p.warn : p.muted}>{syncing ? `saving ${syncing}` : 'offline'}</T> : null}
+            {refreshing ? <ActivityIndicator size="small" color={p.muted} style={{ width: 20 }} /> : <Icon name="sync" size={20} color={error ? p.warn : p.muted} />}
+          </Pressable>
+        </ScreenHeader>
 
         {update.available && update.release ? (
           <Pressable onPress={() => Linking.openURL(downloadPageUrl())} style={[styles.update, { backgroundColor: p.good }]}>
-            <T size={size.sm} bold color="#fff">⬆️ Update available — v{update.release.version}</T>
-            <T size={size.sm} bold color="#fff">Get it ›</T>
+            <Icon name="arrow-up-circle" size={20} color="#fff" />
+            <T size={size.sm} bold color="#fff" style={{ flex: 1 }}>Lizen {update.release.version} is ready</T>
+            <T size={size.sm} bold color="#fff">Get it</T>
           </Pressable>
         ) : null}
 
-        <FadeIn><DuelCard board={board} /></FadeIn>
+        <FadeIn><DuelCard board={board} me={me} /></FadeIn>
 
-        <FadeIn delay={80} style={[styles.fill, styles.row]}>
-          {board.members.map((m, i) => (
-            <MemberColumn
-              key={m.userId}
-              member={m}
-              index={i}
-              mine={m.userId === session.user.telegramId}
-              today={board.today}
-              onTap={(o) => (o.status === 'missed' || o.status === 'ignored' || o.status === 'excused' ? setSheet(o) : act(o, tapAction(o)))}
-              onLong={setSheet}
-            />
-          ))}
+        <FadeIn delay={60} style={{ gap: 8 }}>
+          <SectionTitle right={left ? `${left} left` : me.total ? 'all done' : undefined}>Your tasks</SectionTitle>
+          <MyTasks
+            member={me}
+            index={indexOf(me.userId)}
+            today={board.today}
+            streakOf={(o) => habitOf.get(o.taskId)?.people[o.userId]?.streak ?? null}
+            onTap={(o, from) => (o.status === 'missed' || o.status === 'ignored' || o.status === 'excused' ? setSheet(o) : tick(o, undefined, 1, from))}
+            onMore={setSheet}
+          />
         </FadeIn>
 
-        <FadeIn delay={160}><WeekStrip board={board} /></FadeIn>
+        <FadeIn delay={120} style={{ gap: 8 }}>
+          <SectionTitle>This week</SectionTitle>
+          <WeekStrip board={board} onPick={(date) => router.navigate({ pathname: '/calendar', params: { date, at: String(Date.now()) } })} />
+        </FadeIn>
 
-        <FadeIn delay={240} style={[styles.row, { height: 112 }]}>
-          {goal ? (
-            <GoalCard goal={goal} onAdd={async (amount) => { await contribute(session, goal._id, amount); await refresh(); }} />
-          ) : null}
-          <Card style={{ flex: 1, justifyContent: 'center', gap: 5 }}>
+        {partner ? (
+          <FadeIn delay={180} style={{ gap: 8 }}>
+            <SectionTitle right={`${partner.done} of ${partner.total} done`}>{`${partner.name}’s day`}</SectionTitle>
+            <PartnerTasks member={partner} index={indexOf(partner.userId)} />
+          </FadeIn>
+        ) : null}
+
+        {goal || next ? (
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+            {goal ? (
+              <GoalCard goal={goal} onAdd={async (amount) => { await contribute(session, goal._id, amount); await refresh(); }} />
+            ) : null}
             {next ? (
-              <T size={size.sm} bold lines={1} color={next.daysLeft <= 2 ? p.danger : p.text}>
-                📅 {next.name} · {next.daysLeft === 0 ? 'today' : `${next.daysLeft}d`}
-              </T>
-            ) : (
-              <T size={size.sm} muted>No deadlines soon</T>
-            )}
-            {feed.length === 0 ? <T size={size.xs} muted>No activity yet today</T> : null}
-            {feed.map((f) => (
-              <View key={f._id} style={styles.feedRow}>
-                <Avatar name={f.name} color={memberColor(p, indexOf(f.userId))} diameter={18} />
-                <T size={size.xs} lines={1} style={{ flex: 1 }}>
-                  <T size={size.xs} bold>{FEED_ICON[f.status]} </T>{f.taskName}
+              <Card style={{ flex: 1, justifyContent: 'space-between', gap: 8, padding: 14 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Icon name="flag-outline" size={16} />
+                  <T size={size.xs} muted lines={1} style={{ flex: 1 }}>Next deadline</T>
+                </View>
+                <T size={size.sm} bold lines={2}>{next.name}</T>
+                <T size={size.xs} bold={next.daysLeft <= 2} color={next.daysLeft <= 2 ? p.danger : p.muted}>
+                  {next.daysLeft === 0 ? 'Today' : next.daysLeft === 1 ? 'Tomorrow' : `${shortDate(next.date)}, ${next.daysLeft} days`}
                 </T>
-              </View>
-            ))}
-          </Card>
-        </FadeIn>
-      </View>
-
-      <Confetti trigger={burst} />
+              </Card>
+            ) : null}
+          </View>
+        ) : null}
+      </ScrollView>
 
       <ItemSheet
         item={sheet}
-        excusesLeft={me?.excusesLeft ?? 0}
-        rules={board.rules}
+        excusesLeft={me.excusesLeft}
         onClose={() => setSheet(null)}
-        onAction={(action, amount) => sheet && act(sheet, action, amount)}
+        onAction={(action, amount) => sheet && tick(sheet, action, amount)}
+        onStreak={sheet && habitOf.has(sheet.taskId) ? () => openHabit(sheet) : undefined}
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, backgroundColor: 'transparent' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  page: { flex: 1, padding: 14, gap: 10 },
-  header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 4, paddingBottom: 2 },
-  row: { flexDirection: 'row', gap: 10 },
-  feedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  update: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  page: { padding: 14, gap: 12, paddingBottom: 28 },
+  sync: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 },
+  update: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11 },
 });

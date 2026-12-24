@@ -170,3 +170,82 @@ export interface RangeReport {
   members: { userId: string; name: string }[];
   days: DaySummary[];
 }
+
+// GET /api/history: every task of every day, for the calendar.
+export interface HistoryItem {
+  taskId: string;
+  name: string;
+  time?: string;
+  area?: string;
+  /** planned: a coming day, worked out from the schedule. */
+  status: Status | 'planned';
+  progress: number;
+  target: number;
+  unit?: string;
+  /** The day was reset: still shown, but it costs no points. */
+  waived?: boolean;
+}
+
+export interface HistoryMember {
+  state: DayState;
+  done: number;
+  total: number;
+  failed: number;
+  pending: number;
+  waived: number;
+  penalty: number;
+  items: HistoryItem[];
+}
+
+export interface HistoryDay {
+  date: string;
+  members: Record<string, HistoryMember>;
+}
+
+export interface HistoryReport {
+  today: string;
+  members: { userId: string; name: string }[];
+  days: HistoryDay[];
+}
+
+// GET /api/habits: one letter per day since the first time (see lib/habits.ts).
+export interface HabitPerson {
+  from: string;
+  days: string;
+  next: string | null;
+  streak: number;
+  best: number;
+  done: number;
+  due: number;
+  rate: number | null;
+  weekdays: { done: number; due: number }[];
+}
+
+export interface Habit {
+  key: string;
+  taskId: string;
+  taskIds: string[];
+  name: string;
+  area: string;
+  unit: string;
+  target: number;
+  time: string;
+  people: Record<string, HabitPerson>;
+}
+
+/** All tasks together: `days` holds 0-4 for how much of the day was done. */
+export interface OverallPerson {
+  userId: string;
+  name: string;
+  from: string;
+  days: string;
+  done: number;
+  streak: number;
+  best: number;
+}
+
+export interface HabitReport {
+  today: string;
+  members: OverallPerson[];
+  habits: Habit[];
+}

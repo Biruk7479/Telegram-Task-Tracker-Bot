@@ -1,4 +1,4 @@
-// The two native widgets. Their class names are the ones the old JavaScript
+// The native widgets. The first two class names are the ones the old JavaScript
 // widgets had, so widgets already on a home screen switch over by themselves.
 package com.lizen.tracker.widget
 
@@ -22,4 +22,14 @@ class Board : AppWidgetProvider() {
 
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
     Work.onResize(context, goAsync())
+}
+
+/** "One task": a single square that ticks one task and shows its streak. */
+class Habit : AppWidgetProvider() {
+  override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Work.onSystemUpdate(context, goAsync())
+
+  override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+    Work.onResize(context, goAsync())
+
+  override fun onDeleted(context: Context, ids: IntArray) = Work.onHabitsDeleted(context, ids)
 }
