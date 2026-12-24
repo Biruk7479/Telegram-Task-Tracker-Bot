@@ -1,307 +1,188 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { apiService, CalendarDay } from '../lib/api';
+// One calendar for both of you: each day has a bar per person (done, missed,
+// still to come), and the chosen day lists its tasks next to it. Weeks run
+// Monday to Sunday.
+import { useEffect, useMemo, useState } from 'react';
+import { apiService, type HistoryItem, type HistoryMember, type HistoryReport } from '../lib/api';
+import { addMonths, dayNumber, longDate, monthTitle, monthWeeks, WEEKDAYS } from '../lib/days';
+import { personColor } from './StreakGraph';
 
-interface CalendarProps {
-  userId: string;
-  username: string;
+const isFailed = (i: HistoryItem) => !i.waived && (i.status === 'missed' || i.status === 'ignored');
+
+function Bar({ day, color, future }: { day?: HistoryMember; color: string; future: boolean }) {
+  if (!day?.items.length) return <span className="block h-1.5" />;
+  const rest = Math.max(0, day.total - day.done - day.failed);
+  const piece = (n: number, background: string, opacity: number) =>
+    (n ? <span className="h-full rounded-full" style={{ flex: n, background, opacity }} /> : null);
+  return (
+    <span className="flex h-1.5 w-full gap-[2px]">
+      {piece(day.done, color, 1)}
+      {piece(day.failed, 'var(--miss)', 0.5)}
+      {piece(rest, future ? color : 'var(--ink)', future ? 0.25 : 0.14)}
+    </span>
+  );
 }
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
-];
+const statusText = (i: HistoryItem) => {
+  if (i.waived && i.status !== 'done') return 'Not counted';
+  const part = i.progress > 0 ? `${i.progress} of ${i.target}` : '';
+  switch (i.status) {
+    case 'done': return 'Done';
+    case 'missed': return part || 'Said no';
+    case 'ignored': return part || 'Missed';
+    case 'excused': return 'Excused';
+    case 'planned': return 'Planned';
+    default: return part || 'Still open';
+  }
+};
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const summary = (day: HistoryMember, future: boolean) => {
+  if (!day.items.length) return 'Nothing due';
+  if (future) return `${day.items.length} task${day.items.length === 1 ? '' : 's'}`;
+  return [`${day.done} of ${day.total} done`, day.waived ? `${day.waived} not counted` : '', day.penalty ? `−${day.penalty} pts` : '']
+    .filter(Boolean).join(' · ');
+};
 
-export default function Calendar({ userId, username }: CalendarProps) {
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [calendarData, setCalendarData] = useState<CalendarDay[]>([]);
-  const [selectedDay, setSelectedDay] = useState<CalendarDay | null>(null);
-  const [loading, setLoading] = useState(true);
+function DayList({ name, color, day, future }: { name: string; color: string; day: HistoryMember; future: boolean }) {
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <span className="h-3 w-3 rounded-full" style={{ background: color }} />
+        <h4 className="font-semibold text-gray-900 dark:text-white">{name}</h4>
+        <span className="ml-auto text-sm tabular-nums text-gray-600 dark:text-gray-400">{summary(day, future)}</span>
+      </div>
+      <ul className="mt-2 divide-y divide-gray-200/70 dark:divide-gray-700/50">
+        {day.items.map((i) => (
+          <li key={i.taskId} className="flex items-center gap-3 py-2">
+            <span
+              className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border-2 text-[11px] font-bold text-white"
+              style={{ borderColor: i.status === 'done' ? color : isFailed(i) ? 'var(--miss)' : 'rgba(128,128,128,0.45)', background: i.status === 'done' ? color : 'transparent' }}
+            >
+              {i.status === 'done' ? '✓' : isFailed(i) ? <span style={{ color: 'var(--miss)' }}>✕</span> : ''}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm text-gray-900 dark:text-gray-100">{i.name}</span>
+              <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{[i.time, i.area].filter(Boolean).join(' · ')}</span>
+            </span>
+            <span
+              className={`whitespace-nowrap text-xs ${i.status === 'done' ? 'font-semibold text-gray-900 dark:text-white' : isFailed(i) ? 'font-semibold' : 'text-gray-500 dark:text-gray-400'}`}
+              style={isFailed(i) ? { color: 'var(--miss)' } : undefined}
+            >
+              {statusText(i)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth() + 1;
+export default function Calendar() {
+  // Empty until the server has said what today is.
+  const [today, setToday] = useState('');
+  const [month, setMonth] = useState('');
+  const [selected, setSelected] = useState('');
+  const [data, setData] = useState<{ month: string; report: HistoryReport } | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    loadCalendarData();
-  }, [userId, year, month]);
+    apiService.getBoard()
+      .then((b) => { setToday(b.today); setMonth(b.today.slice(0, 7)); setSelected(b.today); })
+      .catch(() => setFailed(true));
+  }, []);
 
-  const loadCalendarData = async () => {
-    setLoading(true);
-    try {
-      const data = await apiService.getCalendar(userId, year, month);
-      setCalendarData(data);
-    } catch (error) {
-      console.error('Error loading calendar:', error);
-    } finally {
-      setLoading(false);
-    }
+  const weeks = useMemo(() => (month ? monthWeeks(month) : []), [month]);
+  useEffect(() => {
+    if (!weeks.length) return;
+    let alive = true;
+    const load = () => apiService.getHistory(weeks[0][0], weeks[weeks.length - 1][6])
+      .then((report) => { if (alive) { setData({ month, report }); setToday(report.today); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); });
+    load();
+    // Ticks made in the app show up without reloading the page.
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 60_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [weeks, month]);
+
+  const days = useMemo(() => new Map(data?.report.days.map((d) => [d.date, d.members])), [data]);
+  const members = data?.report.members ?? [];
+  const chosen = days.get(selected);
+
+  const go = (n: number) => {
+    const next = addMonths(month, n);
+    setMonth(next);
+    setSelected(next === today.slice(0, 7) ? today : `${next}-01`);
   };
 
-  const getDaysInMonth = () => {
-    return new Date(year, month, 0).getDate();
-  };
-
-  const getFirstDayOfMonth = () => {
-    return new Date(year, month - 1, 1).getDay();
-  };
-
-  const previousMonth = () => {
-    setCurrentDate(new Date(year, month - 2, 1));
-  };
-
-  const nextMonth = () => {
-    setCurrentDate(new Date(year, month, 1));
-  };
-
-  const getDayData = (day: number): CalendarDay | undefined => {
-    const dateStr = `${year}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}`;
-    return calendarData.find(d => d.date === dateStr);
-  };
-
-  const getDayColor = (dayData: CalendarDay | undefined) => {
-    if (!dayData || !dayData.scheduledTasks || dayData.scheduledTasks.length === 0) {
-      return 'bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-400';
-    }
-    
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const [dateYear, dateMonth, dateDay] = dayData.date.split('-').map(Number);
-    const currentDate = new Date(dateYear, dateMonth - 1, dateDay);
-    currentDate.setHours(0, 0, 0, 0);
-    const isPastDay = currentDate < today;
-    // Days still to come only show what is planned: no colour until they start.
-    if (currentDate > today) {
-      return 'bg-gray-50 hover:bg-gray-100 border border-dashed border-gray-300 text-gray-400';
-    }
-    
-    // Check task completion status
-    const totalTasks = dayData.scheduledTasks.length;
-    // An excused task is neither done nor a miss; it counts toward a clean day.
-    const completedTasks = dayData.scheduledTasks.filter(t => t.completed === true || t.status === 'excused').length;
-    const pendingTasks = dayData.scheduledTasks.filter(t => t.completed === null).length;
-    const incompleteTasks = dayData.scheduledTasks.filter(t => t.completed === false).length;
-    
-    // Deep green: 100% completed
-    if (completedTasks === totalTasks) {
-      return 'bg-emerald-400 text-gray-900 border border-emerald-400';
-    }
-
-    // Deep red: 2+ tasks incomplete OR no completions at all on past day
-    if (incompleteTasks >= 2 || (isPastDay && completedTasks === 0 && incompleteTasks > 0)) {
-      return 'bg-red-500 text-gray-900 border border-red-500';
-    }
-
-    // Light red: 1 incomplete task
-    if (incompleteTasks === 1) {
-      return 'bg-red-300 text-gray-900 border border-red-300';
-    }
-
-    // Light green: Partial completion (some done, some pending/not yet determined)
-    if (completedTasks > 0 && completedTasks < totalTasks) {
-      return 'bg-emerald-200 text-gray-900 border border-emerald-200';
-    }
-
-    // Cyan: today, nothing ticked yet
-    if (pendingTasks > 0 && !isPastDay) {
-      return 'bg-cyan-300 text-gray-900 border border-cyan-300';
-    }
-
-    // Default gray for no data
-    return 'bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-400';
-  };
-
-  // "3/5" for today and past days, a faint "5" (tasks planned) for days to come.
-  const dayCount = (dayData: CalendarDay) => {
-    const tasks = dayData.scheduledTasks;
-    const [y, m, d] = dayData.date.split('-').map(Number);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (new Date(y, m - 1, d) > today) {
-      return <span className="text-gray-400 font-normal">{tasks.length}</span>;
-    }
-    const done = tasks.filter(t => t.completed === true || t.status === 'excused').length;
-    return `${done}/${tasks.length}`;
-  };
-
-  const renderCalendar = () => {
-    const daysInMonth = getDaysInMonth();
-    const firstDay = getFirstDayOfMonth();
-    const days = [];
-
-    // Empty cells for days before month starts
-    for (let i = 0; i < firstDay; i++) {
-      days.push(<div key={`empty-${i}`} className="p-2 bg-gray-50/50"></div>);
-    }
-
-    // Days of the month
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dayData = getDayData(day);
-      const isToday = day === new Date().getDate() && 
-                      month === new Date().getMonth() + 1 && 
-                      year === new Date().getFullYear();
-      
-      const isSelected = selectedDay?.date === dayData?.date && dayData;
-
-      days.push(
-        <div
-          key={day}
-          onClick={() => setSelectedDay(dayData || null)}
-          className={`
-            p-1 sm:p-2 min-h-[48px] sm:min-h-[60px] rounded-lg cursor-pointer transition-colors relative day-cell
-            ${getDayColor(dayData)}
-            ${isToday ? 'ring-2 ring-offset-2 ring-blue-500' : ''}
-            ${isSelected ? 'ring-2 ring-blue-400' : ''}
-          `}
-        >
-          <div className="font-medium text-sm text-gray-900">{day}</div>
-          {dayData?.scheduledTasks?.length ? (
-            <div className="mt-1 text-[10px] sm:text-xs font-semibold text-gray-700 tabular-nums">
-              {dayCount(dayData)}
-            </div>
-          ) : null}
-        </div>
-      );
-    }
-
-    return days;
-  };
-
-  if (loading) {
+  if (!month || !data) {
     return (
-      <div className="animate-pulse space-y-4 p-6 bg-white rounded-xl shadow-sm border border-gray-200">
-        <div className="h-8 bg-gray-200 rounded w-1/3"></div>
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
-          {[...Array(35)].map((_, i) => (
-            <div key={i} className="h-24 bg-gray-100 rounded"></div>
-          ))}
-        </div>
-      </div>
+      <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-lg dark:border-gray-800 dark:bg-gray-900">
+        <p className="text-sm text-gray-500 dark:text-gray-400">{failed ? 'Couldn’t load the calendar. Reload the page to try again.' : 'Loading the calendar…'}</p>
+      </section>
     );
   }
 
   return (
-    <div className="cal-card bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-4 sm:p-8">
-      <div className="mb-6 sm:mb-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="min-w-0">
-            <h2 className="text-xl md:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white whitespace-nowrap">{username}&apos;s Activity</h2>
-            <p className="text-gray-600 dark:text-gray-300 text-sm mt-1">Track your daily consistency</p>
-          </div>
-          <div className="flex items-center justify-between gap-2 bg-gray-100 dark:bg-gray-800 p-1.5 rounded-xl border border-gray-200 dark:border-gray-700">
-            <button
-              onClick={previousMonth}
-              className="p-2 hover:bg-white dark:hover:bg-gray-700 rounded-lg transition-all hover:shadow-sm text-gray-700 dark:text-gray-300"
-            >
-              ←
-            </button>
-            <span className="px-2 sm:px-4 font-semibold sm:min-w-[120px] text-center text-gray-900 dark:text-white whitespace-nowrap">
-              {MONTHS[month - 1]} {year}
-            </span>
-            <button
-              onClick={nextMonth}
-              className="p-2 hover:bg-white dark:hover:bg-gray-700 rounded-lg transition-all hover:shadow-sm text-gray-700 dark:text-gray-300"
-            >
-              →
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2">
-          {DAYS.map(day => (
-            <div key={day} className="text-center font-semibold text-[10px] sm:text-xs text-gray-700 dark:text-gray-300 uppercase tracking-wider py-2">
-              {day}
-            </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
-          {renderCalendar()}
-        </div>
+    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-lg dark:border-gray-800 dark:bg-gray-900 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto text-xl font-semibold tracking-tight text-gray-900 dark:text-white">{monthTitle(month)}</h2>
+        {month !== today.slice(0, 7) || selected !== today ? (
+          <button onClick={() => { setMonth(today.slice(0, 7)); setSelected(today); }} className="rounded-lg px-3 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-800">Today</button>
+        ) : null}
+        {([[-1, 'Previous month', 'M15 5l-7 7 7 7'], [1, 'Next month', 'M9 5l7 7-7 7']] as const).map(([n, label, d]) => (
+          <button key={n} onClick={() => go(n)} aria-label={label} className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-900 transition hover:brightness-95 dark:bg-gray-800 dark:text-white">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+          </button>
+        ))}
       </div>
 
-      {selectedDay && (
-        <div className="mt-8 border-t border-gray-200 pt-6">
-          <h4 className="font-semibold text-lg mb-4 flex items-center gap-2 text-gray-900 dark:text-white">
-            <span className="w-1 h-6 bg-blue-500 rounded-full"></span>
-            Activity for {selectedDay.date}
-          </h4>
-          
-          {selectedDay.scheduledTasks && selectedDay.scheduledTasks.length > 0 && (
-            <div className="mb-4">
-              <h5 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">Tasks for {selectedDay.date}</h5>
-              <div className="grid gap-2">
-                {selectedDay.scheduledTasks.map((task, index) => {
-                  let statusTag = { text: 'Pending', color: 'bg-cyan-100 text-cyan-900 border-cyan-400' };
-                  let cardStyle = 'bg-cyan-300 border-cyan-300 text-gray-900';
-                  
-                  if (task.completed === true) {
-                    statusTag = { text: 'Completed ✓', color: 'bg-emerald-100 text-emerald-900 border-emerald-400' };
-                    cardStyle = 'bg-emerald-400 border-emerald-400 text-gray-900';
-                  } else if (task.missedConfirmation) {
-                    statusTag = { text: 'Missed', color: 'bg-red-100 text-red-900 border-red-500' };
-                    cardStyle = 'bg-red-500 border-red-500 text-gray-900';
-                  } else if (task.completed === false) {
-                    statusTag = { text: 'Not Done', color: 'bg-red-100 text-red-900 border-red-300' };
-                    cardStyle = 'bg-red-300 border-red-300 text-gray-900';
-                  }
-                  
-                  return (
-                    <div
-                      key={`scheduled-${task._id}-${index}`}
-                      className={`p-3 rounded-lg border ${cardStyle} flex items-center justify-between`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm">📅</span>
-                        <span className="text-sm font-medium">{task.name}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-xs">
-                        <span>{task.time}</span>
-                        <span className={`px-2 py-1 rounded-full font-semibold border ${statusTag.color}`}>
-                          {statusTag.text}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          
-          {(!selectedDay.scheduledTasks || selectedDay.scheduledTasks.length === 0) && (
-            <p className="text-center text-gray-600 dark:text-gray-300 py-8">No activity for this day</p>
-          )}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div>
+          <div className="grid grid-cols-7">
+            {WEEKDAYS.map((d) => <div key={d} className="py-2 text-center text-xs font-semibold text-gray-600 dark:text-gray-400">{d.slice(0, 3)}</div>)}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {weeks.flat().map((date) => {
+              const day = days.get(date);
+              const isToday = date === today;
+              const isSelected = date === selected;
+              const ready = data.month === month || day;
+              return (
+                <button
+                  key={date}
+                  onClick={() => setSelected(date)}
+                  aria-label={`${longDate(date)}${isToday ? ', today' : ''}`}
+                  aria-pressed={isSelected}
+                  className={`day-cell flex min-w-0 flex-col items-center gap-1 rounded-xl border-2 px-1.5 pb-2 pt-1.5 transition sm:px-2 ${date.slice(0, 7) === month ? '' : 'opacity-40'} ${
+                    isSelected ? 'border-gray-900 bg-black/5 dark:border-white dark:bg-white/10' : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5'}`}
+                >
+                  <span className={`flex h-7 min-w-[1.75rem] items-center justify-center rounded-full px-1 text-sm tabular-nums ${
+                    isToday ? 'bg-gray-900 font-bold text-white dark:bg-white dark:text-gray-900' : 'text-gray-900 dark:text-gray-100'}`}
+                  >
+                    {dayNumber(date)}
+                  </span>
+                  {members.map((m, i) => <Bar key={m.userId} day={ready ? day?.[m.userId] : undefined} color={personColor(i)} future={date > today} />)}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-400">
+            {members.map((m, i) => <span key={m.userId} className="inline-flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full" style={{ background: personColor(i) }} />{m.name} done</span>)}
+            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full" style={{ background: 'var(--miss)', opacity: 0.5 }} />missed</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full" style={{ background: 'var(--ink)', opacity: 0.14 }} />open or not counted</span>
+          </div>
         </div>
-      )}
 
-      <div className="mt-8 flex flex-wrap justify-center gap-4 text-xs text-gray-700 dark:text-gray-300 border-t border-gray-200 dark:border-gray-700 pt-6">
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-emerald-400 rounded-sm shadow-sm"></div>
-          <span>All Complete</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-emerald-200 rounded-sm"></div>
-          <span>Partial</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-cyan-300 rounded-sm"></div>
-          <span>Today, not started</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-red-300 rounded-sm"></div>
-          <span>1 Missed</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-red-500 rounded-sm"></div>
-          <span>2+ Missed/None</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-gray-50 border border-dashed border-gray-300 rounded-sm"></div>
-          <span>Coming up</span>
+        <div className="min-w-0">
+          <h3 className="mb-3 text-lg font-semibold text-gray-900 dark:text-white">{longDate(selected)}{selected === today ? ' (today)' : ''}</h3>
+          <div className="space-y-5">
+            {chosen ? members.map((m, i) => (
+              <DayList key={m.userId} name={m.name} color={personColor(i)} day={chosen[m.userId]} future={selected > today} />
+            )) : <p className="text-sm text-gray-500 dark:text-gray-400">{failed ? 'Couldn’t load this day.' : 'Loading…'}</p>}
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

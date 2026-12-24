@@ -89,32 +89,6 @@ export interface StructureArea {
   sort?: number;
 }
 
-export interface CalendarDay {
-  date: string;
-  completions: {
-    taskName: string;
-    completed: boolean;
-    xpEarned: number;
-    streakCount: number;
-  }[];
-  scheduledTasks: {
-    _id: string;
-    name: string;
-    time: string;
-    xpReward: number;
-    // pending | done | missed | ignored | excused, or 'scheduled' for future days
-    status: string;
-    progress: number;
-    target: number;
-    penalty: number;
-    completed: boolean | null;
-    missedConfirmation: boolean;
-  }[];
-  totalXp: number;
-  tasksCompleted: number;
-  tasksFailed: number;
-}
-
 // Both start the week on `start` (100) points. Each day is worth 15 points,
 // split over that person's tasks that day: a task never answered costs its
 // full share, a No (or a counter short of its target) 2/3 of it. `atStake`
@@ -181,7 +155,81 @@ export interface Board {
   members: BoardMember[];
 }
 
+// Every task of every day, for the calendar (GET /api/history, public).
+export interface HistoryItem {
+  taskId: string;
+  name: string;
+  time?: string;
+  area?: string;
+  /** planned: a coming day, worked out from the schedule. */
+  status: 'pending' | 'done' | 'missed' | 'ignored' | 'excused' | 'planned';
+  progress: number;
+  target: number;
+  unit?: string;
+  /** The day was reset: still shown, but it costs no points. */
+  waived?: boolean;
+}
+
+export interface HistoryMember {
+  done: number;
+  total: number;
+  failed: number;
+  pending: number;
+  waived: number;
+  penalty: number;
+  items: HistoryItem[];
+}
+
+export interface HistoryReport {
+  today: string;
+  members: { userId: string; name: string }[];
+  days: { date: string; members: Record<string, HistoryMember> }[];
+}
+
+// Streaks (GET /api/habits, public). `days` has one letter per day since
+// `from`: D done, P partly, M missed, E excused, W not counted, O open, . not due.
+export interface HabitPerson {
+  from: string;
+  days: string;
+  next: string | null;
+  streak: number;
+  best: number;
+  done: number;
+  due: number;
+  rate: number | null;
+  /** 0 = Sunday. */
+  weekdays: { done: number; due: number }[];
+}
+
+export interface Habit {
+  key: string;
+  taskId: string;
+  name: string;
+  area: string;
+  unit: string;
+  target: number;
+  time: string;
+  people: Record<string, HabitPerson>;
+}
+
+export interface HabitReport {
+  today: string;
+  /** All tasks together: `days` holds 0-4 for how much of the day was done. */
+  members: { userId: string; name: string; from: string; days: string; done: number; streak: number; best: number }[];
+  habits: Habit[];
+}
+
 export const apiService = {
+  getHistory: async (from: string, to: string): Promise<HistoryReport> => {
+    const response = await api.get('/api/history', { params: { from, to } });
+    return response.data;
+  },
+
+  getHabits: async (): Promise<HabitReport> => {
+    const response = await api.get('/api/habits');
+    return response.data;
+  },
+
   getBoard: async (): Promise<Board> => {
     const response = await api.get('/api/board');
     return response.data;
@@ -252,18 +300,6 @@ export const apiService = {
     endDate?: string;
   }): Promise<Completion[]> => {
     const response = await api.get('/api/completions', { params });
-    return response.data;
-  },
-
-  // Get calendar data
-  getCalendar: async (
-    telegramId: string,
-    year: number,
-    month: number
-  ): Promise<CalendarDay[]> => {
-    const response = await api.get(`/api/calendar/${telegramId}`, {
-      params: { year, month },
-    });
     return response.data;
   },
 

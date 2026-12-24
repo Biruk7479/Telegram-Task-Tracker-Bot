@@ -3,47 +3,30 @@
 import { useState, useEffect } from 'react';
 import Calendar from '../components/Calendar';
 import UserStats from '../components/UserStats';
-import UserStreaks from '../components/UserStreaks';
+import StreakOverview from '../components/StreakOverview';
 import TaskList from '../components/TaskList';
 import SiteNav from '../components/SiteNav';
 import TodayPanel from '../components/TodayPanel';
-import { apiService } from '../lib/api';
 
 export default function Home() {
   const [selectedView, setSelectedView] = useState<'calendar' | 'tasks'>('calendar');
   const [darkMode, setDarkMode] = useState(false);
 
+  // The saved choice is applied before the first paint (see layout.tsx).
   useEffect(() => {
-    // Check for saved dark mode preference
-    const savedMode = localStorage.getItem('darkMode');
-    if (savedMode) {
-      setDarkMode(savedMode === 'true');
-    }
+    setDarkMode(document.documentElement.classList.contains('dark'));
   }, []);
 
-  useEffect(() => {
-    // Update document class and save preference
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('darkMode', 'true');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('darkMode', 'false');
-    }
-  }, [darkMode]);
+  const toggleDarkMode = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    document.documentElement.classList.toggle('dark', next);
+    localStorage.setItem('darkMode', String(next));
+  };
 
-  // The two members (ids from the server's .env); names come from the server
-  // so every card agrees with the bot and the app.
+  // The two members (ids from the server's .env).
   const user1Id = '5780476905';
   const user2Id = '1362950195';
-  const [names, setNames] = useState<Record<string, string>>({ [user1Id]: 'Aj', [user2Id]: 'Lily' });
-  useEffect(() => {
-    apiService.getUsers()
-      .then((users) => setNames((prev) => ({ ...prev, ...Object.fromEntries(users.map((u) => [u.telegramId, u.username])) })))
-      .catch(() => {});
-  }, []);
-  const user1Name = names[user1Id];
-  const user2Name = names[user2Id];
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
@@ -58,7 +41,7 @@ export default function Home() {
           </div>
           <SiteNav active="home">
             <button
-              onClick={() => setDarkMode(!darkMode)}
+              onClick={toggleDarkMode}
               className="p-2 rounded-lg bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition flex-shrink-0"
               title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
@@ -88,33 +71,14 @@ export default function Home() {
           </div>
         </div>
         {selectedView === 'calendar' ? (
-          <div className="flex flex-col xl:flex-row gap-6">
-            {/* Left Column - Aj's Streaks */}
-            <div className="w-full xl:w-72 flex-shrink-0 order-2 xl:order-1">
-              <UserStreaks userId={user1Id} title={`${user1Name}'s Streaks`} />
+          <div className="mx-auto max-w-6xl space-y-8">
+            <TodayPanel />
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <UserStats userId={user1Id} />
+              <UserStats userId={user2Id} />
             </div>
-
-            {/* Middle Column - Main Content */}
-            <div className="flex-1 order-1 xl:order-2 min-w-0">
-              <TodayPanel />
-
-              {/* Stats Row */}
-              <div className="grid md:grid-cols-2 gap-6 mb-8">
-                <UserStats userId={user1Id} showStreaks={false} />
-                <UserStats userId={user2Id} showStreaks={false} />
-              </div>
-
-              {/* Calendar Row */}
-              <div className="grid md:grid-cols-2 gap-6">
-                <Calendar userId={user1Id} username={user1Name} />
-                <Calendar userId={user2Id} username={user2Name} />
-              </div>
-            </div>
-
-          
-            <div className="w-full xl:w-72 flex-shrink-0 order-3">
-              <UserStreaks userId={user2Id} title={`${user2Name}'s Streaks`} />
-            </div>
+            <Calendar />
+            <StreakOverview />
           </div>
         ) : (
           <div className="max-w-4xl mx-auto">

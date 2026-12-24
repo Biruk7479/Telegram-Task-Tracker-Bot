@@ -99,6 +99,10 @@ body {
   min-height: 100vh;
 }
 
+/* The two of you, the same colours as in the app and its widgets. */
+:root { --zen: #3b6fe0; --lily: #2f9e6a; --ink: #1c1b1a; --paper: #ffffff; --miss: #d9483b; --flame: #f0812b; }
+.dark { --zen: #6e95f0; --lily: #4cc28c; --ink: #f2f1ee; --paper: #1c1b1a; --miss: #ef6a5d; }
+
 /* ---------- the backdrop: gradients only, so it costs nothing to draw ---------- */
 
 .backdrop-layer {

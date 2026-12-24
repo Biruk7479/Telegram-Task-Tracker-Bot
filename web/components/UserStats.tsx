@@ -8,7 +8,6 @@ import { apiService, User, WeekScore } from '../lib/api';
 
 interface UserStatsProps {
   userId: string;
-  showStreaks?: boolean;
 }
 
 const mood = (points: number, start: number, atStake: number) => {

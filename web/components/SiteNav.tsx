@@ -4,10 +4,11 @@
 // instead of running off the edge.
 import Link from 'next/link';
 
-type Key = 'home' | 'plan' | 'rules' | 'dares' | 'manage' | 'download';
+type Key = 'home' | 'streaks' | 'plan' | 'rules' | 'dares' | 'manage' | 'download';
 
 const LINKS: [Key, string, string][] = [
   ['home', '/', 'Dashboard'],
+  ['streaks', '/streaks', 'Streaks'],
   ['plan', '/plan', 'Plan'],
   ['rules', '/rules', 'Rules'],
   ['dares', '/dares', 'Dares'],
@@ -35,7 +36,7 @@ export default function SiteNav({ active, children }: { active?: Key; children?:
                     : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
               }`}
             >
-              {key === 'download' ? '📱 ' : ''}{label}
+              {label}
             </Link>
           );
         })}

@@ -38,7 +38,7 @@ export default function TodayPanel() {
 
   if (!board) {
     return (
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-6 mb-8">
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-6">
         <p className="text-sm text-gray-500 dark:text-gray-400">
           {failed ? "Couldn't load today's tasks — the server may be waking up. Trying again in a minute." : "Loading today's tasks…"}
         </p>
@@ -50,12 +50,12 @@ export default function TodayPanel() {
   const dateLabel = new Date(`${board.today}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-5 sm:p-6 mb-8">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-gray-200 dark:border-gray-800 p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
         <h2 className="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">Today</h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">{dateLabel}</p>
       </div>
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {board.members.map((m) => {
           const fraction = m.total ? m.done / m.total : 0;
           return (
