@@ -61,6 +61,18 @@ test('one-time tasks fall on their date, even if created after their time that d
   assert.equal(isScheduledOn(t, '2026-10-21'), false);
 });
 
+test('a repeating task with an end date runs from its start day to its end day, inclusive', () => {
+  const week = task({ startDate: '2026-12-24', endDate: '2026-12-30' });
+  assert.equal(isScheduledOn(week, '2026-12-23'), false);
+  assert.equal(isScheduledOn(week, '2026-12-24'), true);
+  assert.equal(isScheduledOn(week, '2026-12-30'), true);
+  assert.equal(isScheduledOn(week, '2026-12-31'), false);
+  const someDays = task({ type: 'weekly', schedule: { time: '19:00', days: [0, 2, 4, 6] }, startDate: '2026-12-24', endDate: '2026-12-30' });
+  assert.equal(isScheduledOn(someDays, '2026-12-29'), true);  // Tuesday
+  assert.equal(isScheduledOn(someDays, '2026-12-30'), false); // Wednesday
+  assert.equal(isScheduledOn(someDays, '2026-12-31'), false); // Thursday, after the end
+});
+
 test('only members can be assignees', () => {
   assert.deepEqual(assigneesOf({ assignedTo: [ZEN, '999'] }), [ZEN]);
   assert.deepEqual(assigneesOf({ assignedTo: [], createdBy: LILY }), [LILY]);

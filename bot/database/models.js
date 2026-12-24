@@ -40,6 +40,7 @@ const taskSchema = new mongoose.Schema({
   area: { type: String, default: '' },          // structure: area, e.g. "Bible study"
   item: { type: String, default: '' },          // structure: item inside the area
   startDate: { type: String },                  // 'YYYY-MM-DD'; defaults to the creation day
+  endDate: { type: String },                    // 'YYYY-MM-DD', repeating tasks only; last day it falls on
   createdAt: { type: Date, default: Date.now },
 });
 

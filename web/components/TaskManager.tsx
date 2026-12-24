@@ -48,9 +48,18 @@ export default function TaskManager({
     time: '09:00',
     days: [] as number[],
     date: '',
+    startDate: '',
+    endDate: '',
     assignedTo: 'both' as 'me' | 'partner' | 'both',
     area: '',
   });
+
+  // Daily and some-days tasks can run between two dates; empty means from
+  // today (or when it was made) and for good.
+  const repeats = ['daily', 'weekly', 'custom'].includes(formData.type);
+  const fmtDay = (key?: string) => (key
+    ? new Date(`${key}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+    : '');
 
   // Categories follow who does the task: shared for both, else that person's.
   const ownerOf = (who: 'me' | 'partner' | 'both') => {
@@ -98,6 +107,8 @@ export default function TaskManager({
         assignedTo,
         xpReward: 10,
         area: chosenArea(),
+        ...(repeats && formData.startDate ? { startDate: formData.startDate } : {}),
+        ...(repeats && formData.endDate ? { endDate: formData.endDate } : {}),
       });
       setNewCategory(null);
       loadStructure();
@@ -110,6 +121,8 @@ export default function TaskManager({
         time: '09:00',
         days: [],
         date: '',
+        startDate: '',
+        endDate: '',
         assignedTo: 'both',
         area: '',
       });
@@ -138,6 +151,12 @@ export default function TaskManager({
       changes.push(`Days: ${(task.schedule?.days || []).map((d) => dayNames[d]).join(', ') || '—'} → ${formData.days.map((d) => dayNames[d]).join(', ')}`);
     }
     if (formData.type === 'one-time' && formData.date !== String(task.schedule?.date || '').slice(0, 10)) changes.push(`Date → ${formData.date}`);
+    if (repeats && formData.startDate !== (task.startDate || '')) {
+      changes.push(`Starts: ${fmtDay(task.startDate) || 'when it was made'} → ${fmtDay(formData.startDate) || 'when it was made'}`);
+    }
+    if (repeats && formData.endDate !== (task.endDate || '')) {
+      changes.push(`Ends: ${fmtDay(task.endDate) || 'never'} → ${fmtDay(formData.endDate) || 'never'}`);
+    }
     if (whoLabel !== who(task.assignedTo)) changes.push(`Who: ${who(task.assignedTo)} → ${whoLabel}`);
     if (chosenArea() !== (task.area || '')) changes.push(`Category: ${task.area || 'none'} → ${chosenArea() || 'none'}${newCategory !== null ? ' (new)' : ''}`);
     return changes;
@@ -195,6 +214,7 @@ export default function TaskManager({
         schedule,
         assignedTo,
         area: chosenArea(),
+        ...(repeats ? { startDate: formData.startDate, endDate: formData.endDate } : {}),
       });
 
       setEditingTask(null);
@@ -248,6 +268,8 @@ export default function TaskManager({
       time: task.schedule?.time || '09:00',
       days: task.schedule?.days || [],
       date: task.schedule?.date ? String(task.schedule.date).slice(0, 10) : '',
+      startDate: task.startDate || '',
+      endDate: task.endDate || '',
       assignedTo,
       area: task.area || '',
     });
@@ -381,6 +403,35 @@ export default function TaskManager({
             </div>
           )}
 
+          {/* From / until (for repeating tasks) */}
+          {repeats && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium mb-1">Starts on</label>
+                <input
+                  type="date"
+                  value={formData.startDate}
+                  onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Ends on</label>
+                <input
+                  type="date"
+                  value={formData.endDate}
+                  min={formData.startDate || undefined}
+                  onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700"
+                />
+              </div>
+              <p className="col-span-2 text-xs text-gray-500">
+                Optional. Leave “Ends on” empty to repeat for good; with a date the task stops after that day
+                and tidies itself away.
+              </p>
+            </div>
+          )}
+
           {/* Assigned To */}
           <div>
             <label className="block text-sm font-medium mb-1">Assigned To *</label>
@@ -488,6 +539,13 @@ export default function TaskManager({
                   {task.schedule?.days && (
                     <span>
                       📅 {task.schedule.days.map((d) => dayNames[d]).join(', ')}
+                    </span>
+                  )}
+                  {(task.startDate || task.endDate) && ['daily', 'weekly', 'custom'].includes(task.type) && (
+                    <span>
+                      🗓 {task.endDate
+                        ? `${fmtDay(task.startDate) || 'now'} → ${fmtDay(task.endDate)}`
+                        : `from ${fmtDay(task.startDate)}`}
                     </span>
                   )}
                 </div>

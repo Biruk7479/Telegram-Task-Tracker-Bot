@@ -161,6 +161,19 @@ test('occurrences', { skip }, async (t) => {
     assert.equal((await User.findOne({ telegramId: LILY })).pendingRewards.length, 1);
   });
 
+  await t.test('a task with an end date archives itself once its last day closes, keeping history', async () => {
+    const task = await makeTask({ startDate: MON, endDate: TUE });
+    const oneTime = await makeTask({ type: 'one-time', schedule: { time: '21:00', date: new Date(`${TUE}T00:00:00Z`) } });
+    await occ.ensureDay(TUE, at(TUE, '08:00'));
+    await occ.mark({ taskId: task._id, userId: ZEN, date: TUE, action: 'done', now: at(TUE, '21:00') });
+
+    assert.equal(await occ.archiveFinished(at('2026-10-14', '05:59')), 0, 'Tuesday is still open');
+    assert.equal(await occ.archiveFinished(at('2026-10-14', '06:00')), 2);
+    assert.equal((await Task.findById(task._id)).active, false);
+    assert.equal((await Task.findById(oneTime._id)).active, false);
+    assert.equal((await get(task._id, ZEN, TUE)).status, 'done');
+  });
+
   await t.test('marking requires membership and assignment', async () => {
     const task = await makeTask({ assignedTo: [ZEN] });
     await assert.rejects(occ.mark({ taskId: task._id, userId: LILY, date: MON, action: 'done', now: at(MON) }), { status: 403 });

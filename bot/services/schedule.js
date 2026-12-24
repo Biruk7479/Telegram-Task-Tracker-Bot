@@ -13,7 +13,8 @@ const assigneesOf = (task) => {
 const startKeyOf = (task) => task.startDate || (task.createdAt ? toDateKey(task.createdAt) : null);
 
 // Whether the task produces an occurrence on dateKey. Flexible tasks never do
-// (they are only recorded when someone marks them).
+// (they are only recorded when someone marks them). A repeating task runs from
+// its start day to its endDate (inclusive) when it has one, else for good.
 const isScheduledOn = (task, dateKey) => {
   if (task.type === 'flexible') return false;
 
@@ -25,6 +26,7 @@ const isScheduledOn = (task, dateKey) => {
 
   const start = startKeyOf(task);
   if (start && dateKey < start) return false;
+  if (task.endDate && dateKey > task.endDate) return false;
 
   // A recurring task created after its time on its first day starts tomorrow,
   // so nobody is penalized for a reminder that fired before the task existed.

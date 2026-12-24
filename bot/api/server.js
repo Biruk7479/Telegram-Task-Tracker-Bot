@@ -9,7 +9,7 @@ const taskService = require('../services/taskService');
 const dares = require('../services/dareService');
 const structure = require('../services/structureService');
 const { ensureMembers } = require('../services/userService');
-const { isScheduledOn, assigneesOf } = require('../services/schedule');
+const { isScheduledOn, assigneesOf, startKeyOf, RECURRING } = require('../services/schedule');
 const {
   todayKey, addDays, weekKeyOf, isDateKey, isDayOpen, closeInstant, localParts, daysBetween, toDateKey,
 } = require('../utils/time');
@@ -234,6 +234,8 @@ router.post('/api/tasks', requireAuth, handle(async (req, res) => {
   if (!String(name || '').trim() || !type) throw badRequest('Missing required fields: name, type');
   if (!VALID_TYPES.includes(type)) throw badRequest('Invalid task type');
   validateSchedule(type, schedule);
+  validateDates(type, extra.startDate, extra.endDate);
+  if (extra.endDate && extra.endDate < todayKey()) throw badRequest('the end date has already passed');
   const assignees = [...new Set((assignedTo?.length ? assignedTo : [req.userId]).map(String))];
   if (!assignees.every(config.isMember)) throw badRequest('assignedTo must only contain members');
   await ensureCategory(extra.area, assignees);
@@ -253,6 +255,11 @@ router.put('/api/tasks/:taskId', requireAuth, handle(async (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Task not found' });
   if (updates.name !== undefined && !String(updates.name).trim()) throw badRequest('the task needs a name');
   if (updates.schedule) validateSchedule(existing.type, { ...existing.schedule?.toObject?.(), ...updates.schedule });
+  if (updates.startDate !== undefined || updates.endDate !== undefined) {
+    const pick = (field) => (updates[field] !== undefined ? updates[field] : existing[field]);
+    const start = startKeyOf({ createdAt: existing.createdAt, startDate: pick('startDate') || undefined });
+    validateDates(existing.type, start, pick('endDate'));
+  }
   if (updates.area) await ensureCategory(updates.area, updates.assignedTo || existing.assignedTo);
 
   const task = await taskService.updateTask(req.params.taskId, updates);
@@ -286,6 +293,20 @@ router.delete('/api/tasks/:taskId', requireAuth, handle(async (req, res) => {
 
   res.json({ success: true, message: 'Task deleted successfully' });
 }));
+
+// startDate/endDate: 'YYYY-MM-DD', empty to clear. A repeating task can end on
+// a day (it then archives itself once that day closes); others can't.
+function validateDates(type, startDate, endDate) {
+  for (const [name, key] of [['startDate', startDate], ['endDate', endDate]]) {
+    const d = new Date(`${key}T12:00:00Z`);
+    if (key && (!isDateKey(key) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== key)) {
+      throw badRequest(`${name} must be a real date, YYYY-MM-DD`);
+    }
+  }
+  if (!endDate) return;
+  if (!RECURRING.includes(type)) throw badRequest('only repeating tasks can have an end date');
+  if (startDate && endDate < startDate) throw badRequest('the end date is before the start date');
+}
 
 function validateSchedule(type, schedule = {}) {
   const time = /^(\d{1,2}):(\d{2})$/.exec(schedule.time || '');

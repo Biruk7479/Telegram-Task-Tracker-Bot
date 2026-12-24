@@ -187,6 +187,30 @@ test('api', { skip }, async (t) => {
     await call('DELETE', `/api/tasks/${once.body._id}`, null, token);
   });
 
+  await t.test('repeating tasks can run between two dates', async () => {
+    const { token } = await loginOnce('zen-pass');
+    const { todayKey, addDays } = require('../bot/utils/time');
+    const today = todayKey();
+    const daily = { name: 'x', type: 'daily', schedule: { time: '9:00' } };
+    for (const extra of [
+      { startDate: today, endDate: addDays(today, -1) }, // ends before it starts
+      { endDate: addDays(today, -1) },                   // already over
+      { endDate: '2027-02-31' },
+    ]) assert.equal((await call('POST', '/api/tasks', { ...daily, ...extra }, token)).status, 400, JSON.stringify(extra));
+    const once = { name: 'x', type: 'one-time', schedule: { time: '9:00', date: '2027-01-10' }, endDate: '2027-01-12' };
+    assert.equal((await call('POST', '/api/tasks', once, token)).status, 400, 'only repeating tasks end');
+
+    const made = await call('POST', '/api/tasks', { ...daily, name: 'IELTS week', startDate: today, endDate: addDays(today, 6) }, token);
+    assert.equal(made.status, 201);
+    assert.equal(made.body.endDate, addDays(today, 6));
+    const id = made.body._id;
+    assert.equal((await call('PUT', `/api/tasks/${id}`, { endDate: addDays(today, -3) }, token)).status, 400);
+    const cleared = await call('PUT', `/api/tasks/${id}`, { endDate: '' }, token);
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.endDate, undefined, 'an empty end date means it repeats for good');
+    await call('DELETE', `/api/tasks/${id}`, null, token);
+  });
+
   await t.test('the bot form saves a real task with its new category', async () => {
     const flow = require('../bot/addTaskFlow');
     const structure = require('../bot/services/structureService');

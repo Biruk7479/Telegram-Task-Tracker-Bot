@@ -66,6 +66,8 @@ export interface Task {
   createdBy: string;
   assignedTo?: string[]; // Array of user IDs
   area?: string; // category; the server adds a new name to the right list
+  startDate?: string; // 'YYYY-MM-DD'; repeating tasks start here (else on the day they were made)
+  endDate?: string;   // 'YYYY-MM-DD'; repeating tasks stop after this day, then archive themselves
 }
 
 export interface Completion {

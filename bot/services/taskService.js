@@ -49,6 +49,7 @@ const pickExtra = (src = {}) => {
   if (src.area !== undefined) out.area = String(src.area);
   if (src.item !== undefined) out.item = String(src.item);
   if (src.startDate !== undefined) out.startDate = src.startDate || undefined;
+  if (src.endDate !== undefined) out.endDate = src.endDate || undefined;
   return out;
 };
 

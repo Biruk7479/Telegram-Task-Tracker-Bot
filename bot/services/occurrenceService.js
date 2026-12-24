@@ -6,6 +6,7 @@ const {
 } = require('../utils/time');
 const {
   assigneesOf, isScheduledOn, closedStatus, penaltyFor, streakFrom, scoreFrom, nextState, costOf, tasksPerDay, round1,
+  RECURRING,
 } = require('./schedule');
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -197,15 +198,17 @@ async function closeDay(dateKey, now = new Date()) {
   return pending;
 }
 
-// One-time tasks whose day has closed are finished business: archive them so
-// task lists only show what is still ahead. History (occurrences) stays.
-async function archivePastOneTime(now = new Date()) {
+// Tasks with nothing left ahead are finished business: one-time tasks whose
+// day has closed, and repeating tasks whose end date has closed. Archive them
+// so task lists only show what is still ahead. History (occurrences) stays.
+async function archiveFinished(now = new Date()) {
   const firstOpen = addDays(latestClosableDay(now), 1);
-  const res = await Task.updateMany(
-    { active: true, type: 'one-time', 'schedule.date': { $lt: new Date(`${firstOpen}T00:00:00Z`) } },
-    { $set: { active: false, archivedAt: now } },
-  );
-  return res.modifiedCount || 0;
+  const done = { $set: { active: false, archivedAt: now } };
+  const [oneTime, ended] = await Promise.all([
+    Task.updateMany({ active: true, type: 'one-time', 'schedule.date': { $lt: new Date(`${firstOpen}T00:00:00Z`) } }, done),
+    Task.updateMany({ active: true, type: { $in: RECURRING }, endDate: { $lt: firstOpen } }, done),
+  ]);
+  return (oneTime.modifiedCount || 0) + (ended.modifiedCount || 0);
 }
 
 // Closes every day that is due, catching up after downtime. Returns the
@@ -222,7 +225,7 @@ async function closeDueDays(now = new Date()) {
   for (; day <= target; day = addDays(day, 1)) {
     closed.push(...await closeDay(day, now));
   }
-  await archivePastOneTime(now);
+  await archiveFinished(now);
   if (closed.length) {
     await Promise.all(config.memberIds().map((id) => refreshUserCaches(id, now)));
   }
@@ -448,7 +451,7 @@ module.exports = {
   weeklyXp,
   weekPenalties,
   weekScore,
-  archivePastOneTime,
+  archiveFinished,
   excusesLeft,
   streaksFor,
   sharedStreak,
