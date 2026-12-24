@@ -174,6 +174,60 @@ test('occurrences', { skip }, async (t) => {
     assert.equal((await get(task._id, ZEN, TUE)).status, 'done');
   });
 
+  await t.test('the calendar shows what really happened, and what is coming', async () => {
+    const task = await makeTask();
+    const other = await makeTask({ name: 'Run', schedule: { time: '07:00' }, assignedTo: [ZEN] });
+    await makeTask({ name: 'Church', type: 'weekly', schedule: { time: '09:00', days: [0] } });
+    await occ.ensureDay(MON, at(MON, '08:00'));
+    await occ.mark({ taskId: task._id, userId: ZEN, date: MON, action: 'done', now: at(MON, '21:00') });
+    await occ.closeDay(MON, at(TUE, '06:00'));
+    // A reset stops counting the miss but keeps what it was.
+    await Occurrence.updateMany({ date: MON, status: 'ignored' }, { $set: { status: 'void', voidedFrom: 'ignored', penalty: 0 } });
+
+    const days = await occ.history(MON, SUN, at(TUE, '12:00'));
+    assert.equal(days.length, 7);
+    const mon = days[0].members[ZEN];
+    assert.deepEqual([mon.state, mon.done, mon.total, mon.failed, mon.waived], ['partial', 1, 2, 0, 1], 'not a perfect day');
+    assert.deepEqual(mon.items.map((o) => [o.taskName, o.status, !!o.waived]), [['Run', 'ignored', true], ['Bible', 'done', false]]);
+    assert.equal(days[0].members[LILY].state, 'none');
+    assert.equal(days[0].members[LILY].items.length, 1, 'still listed');
+    assert.equal(days[1].members[ZEN].state, 'open');
+    const sun = days[6];
+    assert.equal(sun.date, SUN);
+    assert.deepEqual([sun.members[ZEN].state, sun.members[ZEN].total, sun.members[LILY].total], ['future', 3, 2]);
+    assert.deepEqual(sun.members[LILY].items.map((o) => [o.taskName, o.status]), [['Church', 'planned'], ['Bible', 'planned']]);
+    // The same coming day opened on its own is not empty.
+    const view = await occ.dayView(SUN, at(TUE, '12:00'));
+    assert.deepEqual(view.find((m) => m.userId === ZEN).items.map((o) => o.taskName), ['Run', 'Church', 'Bible']);
+    assert.equal(await Occurrence.countDocuments({ date: SUN }), 0, 'looking ahead creates nothing');
+    assert.equal(await occ.sharedStreak(at(TUE, '12:00')), 0, 'a reset day is not a day finished together');
+    assert.equal(await occ.weeklyXp(ZEN, MON), 100);
+    void other;
+  });
+
+  await t.test('habits: one graph per task name, with streaks from what was tracked', async () => {
+    const mwf = await makeTask({ name: 'IELTS', type: 'weekly', schedule: { time: '19:00', days: [1, 3, 5] } });
+    const extra = await makeTask({ name: 'ielts ', type: 'weekly', schedule: { time: '19:00', days: [2] }, startDate: MON, endDate: SUN });
+    await makeTask({ name: 'Old', active: false });
+    await makeTask({ name: 'Letter', type: 'one-time', schedule: { time: '09:00', date: new Date(`${TUE}T00:00:00Z`) } });
+    await occ.ensureDay(MON, at(MON, '08:00'));
+    await occ.mark({ taskId: mwf._id, userId: ZEN, date: MON, action: 'done', now: at(MON, '20:00') });
+    await occ.closeDay(MON, at(TUE, '06:00'));
+    await occ.ensureDay(TUE, at(TUE, '08:00'));
+    await occ.mark({ taskId: extra._id, userId: ZEN, date: TUE, action: 'done', now: at(TUE, '20:00') });
+
+    const report = await occ.habitReport(at(TUE, '21:00'));
+    assert.deepEqual(report.habits.map((x) => x.name), ['IELTS'], 'no one-time or deleted tasks');
+    const { people, taskIds, taskId } = report.habits[0];
+    assert.equal(String(taskId), String(mwf._id), 'the lasting task stands for the habit');
+    assert.equal(taskIds.length, 2);
+    assert.deepEqual([people[ZEN].from, people[ZEN].days, people[ZEN].streak, people[ZEN].best], [MON, 'DD', 2, 2]);
+    assert.deepEqual([people[LILY].days, people[LILY].streak, people[LILY].rate], ['MO', 0, 0]);
+    assert.equal(people[ZEN].next, '2026-10-14');
+    const zen = report.members.find((m) => m.userId === ZEN);
+    assert.deepEqual([zen.from, zen.days, zen.streak], [MON, '42', 2]);
+  });
+
   await t.test('marking requires membership and assignment', async () => {
     const task = await makeTask({ assignedTo: [ZEN] });
     await assert.rejects(occ.mark({ taskId: task._id, userId: LILY, date: MON, action: 'done', now: at(MON) }), { status: 403 });

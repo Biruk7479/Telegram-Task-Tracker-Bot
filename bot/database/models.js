@@ -78,6 +78,9 @@ const occurrenceSchema = new mongoose.Schema({
     enum: ['pending', 'done', 'missed', 'ignored', 'excused', 'void'],
     default: 'pending',
   },
+  // Set when a week is reset: the row is void (costs nothing), and this keeps
+  // what it was, so calendars and streaks can still show the day as it went.
+  voidedFrom: { type: String },
   progress: { type: Number, default: 0 },
   target: { type: Number, default: 1 },
   penalty: { type: Number, default: 0 },

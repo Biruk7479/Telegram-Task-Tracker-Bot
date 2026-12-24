@@ -9,7 +9,7 @@ const taskService = require('../services/taskService');
 const dares = require('../services/dareService');
 const structure = require('../services/structureService');
 const { ensureMembers } = require('../services/userService');
-const { isScheduledOn, assigneesOf, startKeyOf, RECURRING } = require('../services/schedule');
+const { assigneesOf, startKeyOf, RECURRING } = require('../services/schedule');
 const {
   todayKey, addDays, weekKeyOf, isDateKey, isDayOpen, closeInstant, localParts, daysBetween, toDateKey,
 } = require('../utils/time');
@@ -435,7 +435,7 @@ const calendarEntry = (o) => ({
   name: o.taskName,
   time: o.time,
   xpReward: 0,
-  status: o.status,
+  status: o.status === 'planned' ? 'scheduled' : o.status,
   progress: o.progress,
   target: o.target,
   penalty: o.penalty,
@@ -443,62 +443,64 @@ const calendarEntry = (o) => ({
   missedConfirmation: o.status === 'ignored',
 });
 
-// Past days come from frozen occurrences; future days are projected from the
-// current schedule.
+// One person's month, in the shape older clients expect.
 router.get('/api/calendar/:telegramId', handle(async (req, res) => {
   const { telegramId } = req.params;
   const year = Number(req.query.year);
   const month = Number(req.query.month);
   if (!year || !month || month < 1 || month > 12) throw badRequest('year and month are required');
+  if (!config.isMember(telegramId)) return res.status(404).json({ error: 'User not found' });
 
   const pad = (n) => String(n).padStart(2, '0');
-  const first = `${year}-${pad(month)}-01`;
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const last = `${year}-${pad(month)}-${pad(daysInMonth)}`;
-  const today = todayKey();
-
-  // Make sure the open days (today, and yesterday until it closes) exist.
-  for (const d of [addDays(today, -1), today]) {
-    if (d >= first && d <= last && isDayOpen(d)) await occurrences.ensureDay(d);
-  }
-
-  const [rows, tasks] = await Promise.all([
-    Occurrence.find({ userId: telegramId, date: { $gte: first, $lte: last }, status: { $ne: 'void' } })
-      .sort({ time: 1 }).lean(),
-    Task.find({ active: true, assignedTo: telegramId }).lean(),
-  ]);
-
-  const days = [];
-  for (let n = 1; n <= daysInMonth; n++) {
-    const date = `${year}-${pad(month)}-${pad(n)}`;
-    const own = rows.filter((o) => o.date === date);
-    const scheduledTasks = own.map(calendarEntry);
-
-    if (date > today) {
-      for (const task of tasks) {
-        if (!isScheduledOn(task, date) || own.some((o) => String(o.taskId) === String(task._id))) continue;
-        scheduledTasks.push({
-          _id: String(task._id), name: task.name, time: task.schedule?.time, xpReward: 0,
-          status: 'scheduled', progress: 0, target: task.target || 1, penalty: 0,
-          completed: null, missedConfirmation: false,
-        });
-      }
-    }
-
-    const resolved = own.filter((o) => ['done', 'missed', 'ignored'].includes(o.status));
-    days.push({
+  const days = await occurrences.history(`${year}-${pad(month)}-01`, `${year}-${pad(month)}-${pad(daysInMonth)}`);
+  res.json(days.map(({ date, members }) => {
+    const { items, done, failed } = members[telegramId];
+    const penalty = items.reduce((sum, o) => sum + (o.penalty || 0), 0);
+    return {
       date,
-      completions: resolved.map((o) => ({
+      completions: items.filter((o) => ['done', 'missed', 'ignored'].includes(o.status)).map((o) => ({
         taskName: o.taskName, completed: o.status === 'done', xpEarned: -o.penalty, streakCount: 0,
       })),
-      scheduledTasks,
-      totalXp: -own.reduce((sum, o) => sum + (o.penalty || 0), 0),
-      tasksCompleted: own.filter((o) => o.status === 'done').length,
-      tasksFailed: own.filter((o) => o.status === 'missed' || o.status === 'ignored').length,
-    });
-  }
+      scheduledTasks: items.map(calendarEntry),
+      totalXp: -penalty,
+      tasksCompleted: done,
+      tasksFailed: failed,
+    };
+  }));
+}));
 
-  res.json(days);
+// Both members' days with their tasks (max 62 days): the calendars.
+router.get('/api/history', handle(async (req, res) => {
+  const { from, to } = req.query;
+  if (!isDateKey(from) || !isDateKey(to) || to < from) throw badRequest('from and to must be YYYY-MM-DD, from <= to');
+  if (daysBetween(from, to) > 61) throw badRequest('the range is limited to 62 days');
+  const days = await occurrences.history(from, to);
+  res.json({
+    today: todayKey(),
+    members: config.memberIds().map((id) => ({ userId: id, name: config.memberName(id) })),
+    days: days.map(({ date, members }) => ({
+      date,
+      members: Object.fromEntries(Object.entries(members).map(([id, m]) => [id, { ...m, items: m.items.map(historyItem) }])),
+    })),
+  });
+}));
+
+const historyItem = (o) => ({
+  taskId: String(o.taskId),
+  name: o.taskName,
+  time: o.time || '',
+  area: o.area || '',
+  status: o.status, // pending | done | missed | ignored | excused | planned
+  progress: o.progress || 0,
+  target: o.target || 1,
+  unit: o.unit || '',
+  ...(o.waived ? { waived: true } : {}),
+});
+
+// Streaks and day-by-day history per task, for the graphs.
+router.get('/api/habits', handle(async (req, res) => {
+  res.json(await occurrences.habitReport());
 }));
 
 // Legacy: raw completion records from before occurrences existed.

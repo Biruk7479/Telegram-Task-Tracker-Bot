@@ -9,6 +9,8 @@ const {
   RECURRING,
 } = require('./schedule');
 
+const habits = require('./habits');
+
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
 const isDuplicateKey = (err) =>
@@ -79,6 +81,7 @@ async function resyncTask(task, now = new Date()) {
       occ.status = 'void';
     } else if (scheduled && occ.status === 'void') {
       occ.status = 'pending';
+      occ.voidedFrom = undefined;
     }
     if (occ.status === 'pending') Object.assign(occ, snapshot(task));
     await occ.save();
@@ -286,15 +289,15 @@ async function streaksFor(userId, now = new Date()) {
 // Consecutive closed days on which both members finished everything they had.
 async function sharedStreak(now = new Date()) {
   const since = addDays(todayKey(now), -180);
-  const rows = await Occurrence.find({ date: { $gte: since }, status: { $nin: ['void'] } })
-    .select('date status').lean();
+  const rows = await Occurrence.find({ date: { $gte: since }, ...TRACKED }).select('date status voidedFrom').lean();
   const days = {};
   for (const o of rows) (days[o.date] ||= []).push(o.status);
 
   let streak = 0;
   for (const date of Object.keys(days).sort().reverse()) {
     const statuses = days[date];
-    if (statuses.includes('pending')) continue; // still open
+    // Still open, or not counted (a reset week): neither adds nor breaks.
+    if (statuses.includes('pending') || statuses.includes('void')) continue;
     if (statuses.some((s) => s === 'missed' || s === 'ignored')) break;
     if (statuses.includes('done')) streak++;
   }
@@ -378,11 +381,19 @@ async function settleWeek(weekKey) {
 
 // ==================== READING ====================
 
+// Both members' lists for a day. A coming day shows what is planned.
 async function dayView(dateKey, now = new Date()) {
-  if (isDayOpen(dateKey, now) && dateKey <= todayKey(now)) await ensureDay(dateKey, now);
-  const rows = await Occurrence.find({ date: dateKey, status: { $ne: 'void' } }).sort({ time: 1, taskName: 1 }).lean();
+  const today = todayKey(now);
+  if (isDayOpen(dateKey, now) && dateKey <= today) await ensureDay(dateKey, now);
+  const [rows, tasks] = await Promise.all([
+    Occurrence.find({ date: dateKey, ...TRACKED }).sort({ time: 1, taskName: 1 }).lean(),
+    dateKey > today ? Task.find({ active: true }).lean() : [],
+  ]);
   return config.memberIds().map((userId) => {
-    const items = rows.filter((o) => o.userId === userId);
+    const own = rows.filter((o) => o.userId === userId).map(asTracked);
+    const planned = plannedFor(tasks, userId, dateKey, own)
+      .map((o) => ({ ...o, _id: `${o.taskId}-${dateKey}`, status: 'pending' }));
+    const items = [...own, ...planned].sort(byTime);
     return {
       userId,
       name: config.memberName(userId),
@@ -393,54 +404,156 @@ async function dayView(dateKey, now = new Date()) {
   });
 }
 
-// Per-day, per-member summary for calendars and widgets. Past and open days
-// come from occurrences; future days are projected from the current schedule.
+// ==================== HISTORY ====================
+
+// Everything that was really tracked: all rows except void ones, plus rows a
+// reset stopped counting (they keep what they were in voidedFrom).
+const TRACKED = { $or: [{ status: { $ne: 'void' } }, { voidedFrom: { $exists: true } }] };
+const asTracked = (o) => (o.status === 'void' ? { ...o, status: o.voidedFrom, waived: true, penalty: 0 } : o);
+
+const byTime = (a, b) => (a.time || '99').localeCompare(b.time || '99') || a.taskName.localeCompare(b.taskName);
+
+// What the current schedule puts on a coming day, on top of rows that exist.
+const plannedFor = (tasks, userId, date, own) => tasks
+  .filter((t) => assigneesOf(t).includes(userId) && isScheduledOn(t, date)
+    && !own.some((o) => String(o.taskId) === String(t._id)))
+  .map((t) => ({ ...snapshot(t), taskId: t._id, userId, date, status: 'planned', progress: 0, penalty: 0 }));
+
+// Every day from `from` to `to` for both members: the tasks and the summary
+// made from those same tasks, so a calendar's colors and lists always agree.
+// Past and open days come from occurrences; coming days from the schedule.
 // state: none | future | open | perfect | partial | miss | bad
-async function daySummaries(from, to, now = new Date()) {
+async function history(from, to, now = new Date()) {
   const today = todayKey(now);
+  for (const d of [addDays(today, -1), today]) {
+    if (d >= from && d <= to && isDayOpen(d, now)) await ensureDay(d, now);
+  }
   const [rows, tasks] = await Promise.all([
-    Occurrence.find({ date: { $gte: from, $lte: to }, status: { $ne: 'void' } })
-      .select('userId date status taskId penalty').lean(),
+    Occurrence.find({ date: { $gte: from, $lte: to }, ...TRACKED }).lean(),
     to > today ? Task.find({ active: true }).lean() : [],
   ]);
+  const byDay = {};
+  for (const o of rows) (byDay[`${o.date}|${o.userId}`] ||= []).push(asTracked(o));
 
   const days = [];
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const members = {};
     for (const userId of config.memberIds()) {
-      const own = rows.filter((o) => o.date === date && o.userId === userId);
-      let total = own.filter((o) => o.status !== 'excused').length;
-      const done = own.filter((o) => o.status === 'done').length;
-      const failed = own.filter((o) => o.status === 'missed' || o.status === 'ignored').length;
-      const pending = own.filter((o) => o.status === 'pending').length;
-      // Points lost that day (see costOf); rows here never include void ones.
-      const penalty = round1(own.reduce((sum, o) => sum + (o.status === 'missed' || o.status === 'ignored' ? costOf(o.status, own.length) : 0), 0));
-
-      if (date > today) {
-        const projected = tasks.filter((t) => assigneesOf(t).includes(userId) && isScheduledOn(t, date)
-          && !own.some((o) => String(o.taskId) === String(t._id))).length;
-        total += projected;
-      }
-
-      let state;
-      if (total === 0) state = 'none';
-      else if (date > today) state = 'future';
-      else if (done === total) state = 'perfect';
-      else if (failed >= 2 || (failed > 0 && done === 0)) state = 'bad';
-      else if (failed === 1) state = 'miss';
-      else if (pending > 0 && done === 0) state = 'open';
-      else state = 'partial';
-
-      members[userId] = { state, done, total, failed, pending, penalty };
+      const own = byDay[`${date}|${userId}`] || [];
+      const items = [...own, ...(date > today ? plannedFor(tasks, userId, date, own) : [])].sort(byTime);
+      members[userId] = { ...summarize(items, date > today), items };
     }
     days.push({ date, members });
   }
   return days;
 }
 
+function summarize(items, future) {
+  const count = (test) => items.filter(test).length;
+  const total = count((o) => o.status !== 'excused');
+  const done = count((o) => o.status === 'done');
+  const waived = count((o) => o.waived);
+  const failed = count((o) => !o.waived && (o.status === 'missed' || o.status === 'ignored'));
+  const pending = count((o) => o.status === 'pending');
+  const counted = items.length - waived;
+  // Points lost that day (see costOf).
+  const penalty = round1(items.reduce((sum, o) => sum
+    + (!o.waived && (o.status === 'missed' || o.status === 'ignored') ? costOf(o.status, counted) : 0), 0));
+
+  let state;
+  if (total === 0 || (waived === total && !done)) state = 'none';
+  else if (future) state = 'future';
+  else if (done === total) state = 'perfect';
+  else if (failed >= 2 || (failed > 0 && done === 0)) state = 'bad';
+  else if (failed === 1) state = 'miss';
+  else if (pending > 0 && done === 0) state = 'open';
+  else state = 'partial';
+  return { state, done, total, failed, pending, waived, penalty };
+}
+
+// The same days without the task lists, for week strips and the old widgets.
+async function daySummaries(from, to, now = new Date()) {
+  const days = await history(from, to, now);
+  return days.map(({ date, members }) => ({
+    date,
+    members: Object.fromEntries(Object.entries(members).map(([id, { items, ...summary }]) => [id, summary])),
+  }));
+}
+
+// Streaks and history per task, for the graphs. A habit is every repeating
+// task with the same name (so "IELTS practice" on extra days still counts as
+// one), as long as at least one of them is active. See habits.js for `days`.
+async function habitReport(now = new Date()) {
+  const today = todayKey(now);
+  if (isDayOpen(today, now)) await ensureDay(today, now);
+  const [tasks, rows] = await Promise.all([
+    Task.find({ type: { $ne: 'one-time' } }).sort({ createdAt: 1 }).lean(),
+    Occurrence.find({ date: { $lte: today }, ...TRACKED }).select('taskId userId date status voidedFrom progress').lean(),
+  ]);
+  const tracked = rows.map(asTracked);
+  const rowsOf = {};
+  for (const o of tracked) (rowsOf[`${o.taskId}|${o.userId}`] ||= []).push(o);
+
+  const groups = new Map();
+  for (const t of tasks) {
+    const key = habits.habitKey(t.name);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  }
+
+  const list = [];
+  for (const [key, group] of groups) {
+    const active = group.filter((t) => t.active);
+    if (!active.length) continue;
+    const main = active.find((t) => !t.endDate) || active[0];
+    const people = {};
+    for (const userId of config.memberIds()) {
+      const mine = active.filter((t) => assigneesOf(t).includes(userId));
+      if (!mine.length) continue;
+      const { from, days } = habits.dayString(group.flatMap((t) => rowsOf[`${t._id}|${userId}`] || []), today);
+      let next = null;
+      for (let n = 1; n <= 31 && !next; n++) {
+        const d = addDays(today, n);
+        if (mine.some((t) => isScheduledOn(t, d))) next = d;
+      }
+      people[userId] = { from, days, next, ...habits.statsOf(from, days) };
+    }
+    if (!Object.keys(people).length) continue;
+    list.push({
+      key,
+      taskId: main._id,
+      taskIds: group.map((t) => t._id),
+      name: main.name,
+      area: main.area || '',
+      unit: main.unit || '',
+      target: main.target || 1,
+      time: main.schedule?.time || '',
+      people,
+    });
+  }
+  list.sort((a, b) => (a.time || '99').localeCompare(b.time || '99') || a.name.localeCompare(b.name));
+
+  // One-time tasks have no streak of their own but count toward the day.
+  const first = tracked.reduce((min, o) => (o.date < min ? o.date : min), today);
+  const byDay = {};
+  for (const o of tracked) (byDay[`${o.date}|${o.userId}`] ||= []).push(o);
+  const members = config.memberIds().map((userId) => {
+    let days = '';
+    for (let d = first; d <= today; d = addDays(d, 1)) {
+      days += habits.levelOf(summarize(byDay[`${d}|${userId}`] || [], false));
+    }
+    const done = tracked.filter((o) => o.userId === userId && o.status === 'done').length;
+    return { userId, name: config.memberName(userId), from: first, days, done, ...habits.overallRuns(days) };
+  });
+
+  return { today, members, habits: list };
+}
+
 module.exports = {
   httpError,
   daySummaries,
+  history,
+  habitReport,
   getMeta,
   setMeta,
   ensureDay,

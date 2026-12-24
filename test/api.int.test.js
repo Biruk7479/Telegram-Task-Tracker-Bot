@@ -187,6 +187,29 @@ test('api', { skip }, async (t) => {
     await call('DELETE', `/api/tasks/${once.body._id}`, null, token);
   });
 
+  await t.test('history and habits answer for the calendars and graphs', async () => {
+    const { todayKey, addDays } = require('../bot/utils/time');
+    const today = todayKey();
+    const r = await call('GET', `/api/history?from=${addDays(today, -3)}&to=${addDays(today, 3)}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.days.length, 7);
+    for (const d of r.body.days) {
+      for (const m of Object.values(d.members)) {
+        assert.equal(m.total, m.items.filter((i) => i.status !== 'excused').length, 'the count and the list agree');
+        assert.equal(m.done, m.items.filter((i) => i.status === 'done').length);
+      }
+    }
+    assert.equal((await call('GET', '/api/history?from=2026-01-01&to=2026-12-31')).status, 400);
+    assert.equal((await call('GET', '/api/history?from=x&to=y')).status, 400);
+    const h = await call('GET', '/api/habits');
+    assert.equal(h.status, 200);
+    assert.equal(h.body.today, today);
+    const [y, m] = today.split('-').map(Number);
+    const old = await call('GET', `/api/calendar/${ZEN}?year=${y}&month=${m}`);
+    assert.equal(old.status, 200);
+    assert.equal(old.body[0].date.slice(8), '01');
+  });
+
   await t.test('repeating tasks can run between two dates', async () => {
     const { token } = await loginOnce('zen-pass');
     const { todayKey, addDays } = require('../bot/utils/time');
