@@ -20,7 +20,7 @@ const router = express.Router();
 // Get base path from environment or default to empty string
 const BASE_PATH = process.env.BASE_PATH || '';
 
-// Middleware. Writes need a bearer token, so open CORS does not expose them.
+// Middleware. Everything needs a bearer token, so open CORS exposes nothing.
 app.use(cors({
   origin: '*',
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -59,6 +59,15 @@ router.get('/api/health', (req, res) => {
 });
 
 // ==================== AUTH ====================
+
+// Everything under /api is private to the two members, reading included. Only
+// these work without a login; a new endpoint is private unless added here.
+const PUBLIC = new Set(['/api/health', '/api/auth/login', '/api/auth/google/callback']);
+router.use((req, res, next) => {
+  if (PUBLIC.has(req.path)) return next();
+  res.set('Cache-Control', 'private, no-store');
+  return requireAuth(req, res, next);
+});
 
 // Each member logs in with their own password and gets a 90-day token.
 router.post('/api/auth/login', loginLimiter, handle(async (req, res) => {

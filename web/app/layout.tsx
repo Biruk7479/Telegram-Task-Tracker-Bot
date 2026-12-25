@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import AppearancePanel from '@/components/AppearancePanel'
+import LoginGate from '@/components/LoginGate'
 import './globals.css'
 
 const inter = Inter({ subsets: ['latin'] })
@@ -8,6 +9,7 @@ const inter = Inter({ subsets: ['latin'] })
 export const metadata: Metadata = {
   title: 'Lizen · shared tasks',
   description: 'Track your productivity with gamification',
+  robots: { index: false, follow: false },
 }
 
 // Applied before the first paint so the chosen card style, colours and dark
@@ -26,7 +28,7 @@ export default function RootLayout({
       </head>
       <body className={inter.className}>
         <div className="backdrop-layer" aria-hidden="true" />
-        {children}
+        <LoginGate>{children}</LoginGate>
         <AppearancePanel />
       </body>
     </html>

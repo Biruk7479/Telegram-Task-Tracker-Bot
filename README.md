@@ -161,7 +161,7 @@ npm run seed -- --apply    # optional: loads the notebook structure, starter tas
 
 ## API
 
-Reads are public; writes need `Authorization: Bearer <token>` from `POST /api/auth/login { password }`.
+Everything under `/api` is private: send `Authorization: Bearer <token>` from `POST /api/auth/login { password }`. Only `/api/health`, the login itself and the Google callback work without it. The website asks for the password once per device; only `/download` is open.
 
 | Method | Path | What |
 | --- | --- | --- |

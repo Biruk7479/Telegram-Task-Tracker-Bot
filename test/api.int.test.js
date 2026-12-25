@@ -32,6 +32,25 @@ test('api', { skip }, async (t) => {
     return { status: res.status, body: await res.json().catch(() => null) };
   };
 
+  // Reads need a login too; this one is reused so the limiter isn't hit.
+  const { signToken } = require('../bot/api/auth');
+  const get = (path) => call('GET', path, null, signToken(ZEN));
+
+  await t.test('nothing can be read without a login', async () => {
+    const paths = ['/api/board', '/api/tasks', '/api/tasks/', '/API/Tasks', '/api/tasks/abc', '/api/users', `/api/users/${ZEN}`, '/api/day', '/api/range',
+      '/api/week', '/api/dares', '/api/goals', '/api/structure', `/api/calendar/${ZEN}`, '/api/history', '/api/habits', '/api/completions',
+      '/api/stats/summary', '/api/auth/me', '/api/auth/google/url', '/api//board', '/api/health/../board', '/api/not-there'];
+    for (const path of paths) {
+      const res = await call('GET', path);
+      assert.ok([401, 404].includes(res.status), `${path}: ${res.status}`);
+      if (res.status === 404) assert.equal(res.body, null, path);
+      assert.equal((await call('GET', path, null, 'forged.token')).status, res.status, path);
+    }
+    assert.equal((await call('GET', '/api/board')).status, 401);
+    assert.equal((await call('GET', '/api/health')).status, 200);
+    assert.equal((await get('/api/board')).status, 200);
+  });
+
   const login = async (password) => (await call('POST', '/api/auth/login', { password })).body;
   // The login limiter allows 10 tries per 15 minutes; later tests reuse a token.
   const tokens = {};
@@ -45,7 +64,7 @@ test('api', { skip }, async (t) => {
   });
 
   let taskId;
-  await t.test('writes require a token; reads stay public', async () => {
+  await t.test('writes require a token', async () => {
     // startDate pins it to today regardless of what time the test runs.
     const startDate = require('../bot/utils/time').todayKey();
     const task = { name: 'Job applications', type: 'daily', schedule: { time: '20:00' }, assignedTo: [ZEN, LILY], target: 2, unit: 'apps', startDate };
@@ -58,7 +77,7 @@ test('api', { skip }, async (t) => {
     assert.equal(created.body.createdBy, ZEN, 'creator comes from the token, not the body');
     assert.equal(created.body.target, 2);
     taskId = created.body._id;
-    assert.equal((await call('GET', '/api/tasks')).body.length, 1);
+    assert.equal((await get('/api/tasks')).body.length, 1);
   });
 
   await t.test('rejects invalid input', async () => {
@@ -81,7 +100,7 @@ test('api', { skip }, async (t) => {
     assert.equal(res.body.occurrence.progress, 1);
     assert.equal(res.body.occurrence.status, 'pending');
 
-    const board = (await call('GET', '/api/board')).body;
+    const board = (await get('/api/board')).body;
     assert.equal(board.members.length, 2);
     const lily = board.members.find((m) => m.userId === LILY);
     assert.equal(lily.items[0].progress, 1);
@@ -108,10 +127,10 @@ test('api', { skip }, async (t) => {
 
   await t.test('range summarizes days for both members', async () => {
     const today = require('../bot/utils/time').todayKey();
-    const res = await call('GET', `/api/range?from=${today}&to=${today}`);
+    const res = await get(`/api/range?from=${today}&to=${today}`);
     assert.equal(res.status, 200);
     assert.equal(res.body.days[0].members[ZEN].total, 1);
-    assert.equal((await call('GET', '/api/range?from=2026-01-01&to=2026-06-01')).status, 400);
+    assert.equal((await get('/api/range?from=2026-01-01&to=2026-06-01')).status, 400);
   });
 
   await t.test('the plan can be replaced as a whole, by a member only', async () => {
@@ -129,7 +148,7 @@ test('api', { skip }, async (t) => {
     const put = await call('PUT', '/api/structure', plan, token);
     assert.equal(put.status, 200);
     assert.equal(put.body.length, 3);
-    const got = (await call('GET', '/api/structure')).body;
+    const got = (await get('/api/structure')).body;
     assert.deepEqual(got.map((a) => [a.owner, a.area, a.items]), [
       ['li', 'FloLabs', ['IoT', 'Humanoid']],
       ['lizen', 'Bible study', ['1 chapter a day', 'Church (every Sunday)']],
@@ -138,7 +157,7 @@ test('api', { skip }, async (t) => {
 
     // Sending it again replaces rather than piles up.
     await call('PUT', '/api/structure', plan.slice(0, 1), token);
-    assert.equal((await call('GET', '/api/structure')).body.length, 1);
+    assert.equal((await get('/api/structure')).body.length, 1);
   });
 
   await t.test('categories: add one, no duplicates, and tasks can name new ones', async () => {
@@ -162,7 +181,7 @@ test('api', { skip }, async (t) => {
     // Editing it to a shared task with another new category adds that one as shared.
     const edited = await call('PUT', `/api/tasks/${made.body._id}`, { assignedTo: [ZEN, LILY], area: 'Health' }, token);
     assert.equal(edited.status, 200);
-    const areas = (await call('GET', '/api/structure')).body.map((a) => `${a.owner}:${a.area}`);
+    const areas = (await get('/api/structure')).body.map((a) => `${a.owner}:${a.area}`);
     assert.ok(areas.includes('zen:Gheero'));
     assert.ok(areas.includes('li:Fitness'));
     assert.ok(areas.includes('lizen:Health'));
@@ -190,7 +209,7 @@ test('api', { skip }, async (t) => {
   await t.test('history and habits answer for the calendars and graphs', async () => {
     const { todayKey, addDays } = require('../bot/utils/time');
     const today = todayKey();
-    const r = await call('GET', `/api/history?from=${addDays(today, -3)}&to=${addDays(today, 3)}`);
+    const r = await get(`/api/history?from=${addDays(today, -3)}&to=${addDays(today, 3)}`);
     assert.equal(r.status, 200);
     assert.equal(r.body.days.length, 7);
     for (const d of r.body.days) {
@@ -199,13 +218,13 @@ test('api', { skip }, async (t) => {
         assert.equal(m.done, m.items.filter((i) => i.status === 'done').length);
       }
     }
-    assert.equal((await call('GET', '/api/history?from=2026-01-01&to=2026-12-31')).status, 400);
-    assert.equal((await call('GET', '/api/history?from=x&to=y')).status, 400);
-    const h = await call('GET', '/api/habits');
+    assert.equal((await get('/api/history?from=2026-01-01&to=2026-12-31')).status, 400);
+    assert.equal((await get('/api/history?from=x&to=y')).status, 400);
+    const h = await get('/api/habits');
     assert.equal(h.status, 200);
     assert.equal(h.body.today, today);
     const [y, m] = today.split('-').map(Number);
-    const old = await call('GET', `/api/calendar/${ZEN}?year=${y}&month=${m}`);
+    const old = await get(`/api/calendar/${ZEN}?year=${y}&month=${m}`);
     assert.equal(old.status, 200);
     assert.equal(old.body[0].date.slice(8), '01');
   });
@@ -261,14 +280,14 @@ test('api', { skip }, async (t) => {
     assert.equal(task.schedule.time, '23:59');
     assert.ok(await models.Structure.findOne({ owner: 'lizen', area: 'Weekend plans' }));
     // It is on today's list for both of you straight away.
-    const today = (await call('GET', '/api/board')).body;
+    const today = (await get('/api/board')).body;
     for (const m of today.members) assert.ok(m.items.some((o) => o.taskName === 'Bot-made task'), m.name);
     await models.Task.updateOne({ _id: task._id }, { active: false });
   });
 
   await t.test('calendar keeps the shape the website reads, plus status', async () => {
     const [year, month] = require('../bot/utils/time').todayKey().split('-').map(Number);
-    const res = await call('GET', `/api/calendar/${LILY}?year=${year}&month=${month}`);
+    const res = await get(`/api/calendar/${LILY}?year=${year}&month=${month}`);
     assert.equal(res.status, 200);
     const day = res.body.find((d) => d.scheduledTasks.length);
     assert.ok(day, 'today has the task');
@@ -276,7 +295,7 @@ test('api', { skip }, async (t) => {
   });
 
   await t.test('dares: starter samples once, members can add, edit, remove and settle owed ones', async () => {
-    const first = (await call('GET', '/api/dares')).body;
+    const first = (await get('/api/dares')).body;
     assert.ok(first.dares.length >= 10, 'starts with the sample dares');
     assert.deepEqual(first.owed, []);
 
@@ -294,12 +313,12 @@ test('api', { skip }, async (t) => {
     assert.equal((await call('DELETE', `/api/dares/${added.body._id}`, null, token)).status, 404);
 
     // Removing every dare does not bring the samples back.
-    for (const d of (await call('GET', '/api/dares')).body.dares) await call('DELETE', `/api/dares/${d._id}`, null, token);
-    assert.equal((await call('GET', '/api/dares')).body.dares.length, 0);
+    for (const d of (await get('/api/dares')).body.dares) await call('DELETE', `/api/dares/${d._id}`, null, token);
+    assert.equal((await get('/api/dares')).body.dares.length, 0);
 
     // An owed dare can be marked done once.
     await models.User.updateOne({ telegramId: ZEN }, { $set: { pendingRewards: ['Cook dinner'] } });
-    const { owed } = (await call('GET', '/api/dares')).body;
+    const { owed } = (await get('/api/dares')).body;
     assert.deepEqual(owed.map((o) => [o.name, o.dare, o.index]), [['Zen', 'Cook dinner', 0]]);
     const done = await call('POST', '/api/dares/owed/done', { userId: ZEN, index: 0, dare: 'Cook dinner' }, token);
     assert.equal(done.status, 200);
@@ -308,7 +327,7 @@ test('api', { skip }, async (t) => {
   });
 
   await t.test('week view lists each missed task with what it cost', async () => {
-    const res = await call('GET', '/api/week');
+    const res = await get('/api/week');
     assert.equal(res.status, 200);
     for (const m of res.body.members) {
       assert.equal(typeof m.score.points, 'number');

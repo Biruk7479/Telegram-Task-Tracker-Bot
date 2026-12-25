@@ -5,26 +5,21 @@ import { apiService, auth, Task } from '@/lib/api';
 import TaskManager from '@/components/TaskManager';
 import TaskCompletionButton from '@/components/TaskCompletionButton';
 import GoogleCalendarAuth from '@/components/GoogleCalendarAuth';
-import Link from 'next/link';
 
 const ZEN_ID = '5780476905';
 const LILY_ID = '1362950195';
 
 export default function ManageTasksPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState<'zen' | 'lily'>('zen');
   const [darkMode, setDarkMode] = useState(false);
 
-  // Check if already authenticated
+  // LoginGate only shows this page to someone who is logged in.
   useEffect(() => {
     const user = auth.getUser();
     if (auth.getToken() && user) {
       setCurrentUser(user.telegramId === LILY_ID ? 'lily' : 'zen');
-      setIsAuthenticated(true);
       fetchTasks();
     }
 
@@ -46,27 +41,6 @@ export default function ManageTasksPage() {
     }
   }, [darkMode]);
 
-  // Each member has their own password, checked by the API; it decides who you are.
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const user = await apiService.login(password);
-      setCurrentUser(user.telegramId === LILY_ID ? 'lily' : 'zen');
-      setIsAuthenticated(true);
-      setError('');
-      fetchTasks();
-    } catch {
-      setError('Incorrect password. Only Zen and Lily can access this page.');
-      setPassword('');
-    }
-  };
-
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    auth.clear();
-    setPassword('');
-  };
-
   const fetchTasks = async () => {
     setLoading(true);
     try {
@@ -81,63 +55,6 @@ export default function ManageTasksPage() {
 
   const getCurrentUserId = () => currentUser === 'zen' ? ZEN_ID : LILY_ID;
   const getPartnerUserId = () => currentUser === 'zen' ? LILY_ID : ZEN_ID;
-
-  // Login page
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex items-center justify-center p-4">
-        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg shadow-sm p-8 w-full max-w-md">
-          <div className="text-center mb-8">
-            <div className="text-6xl mb-4">🔐</div>
-            <h1 className="text-2xl font-light tracking-tight text-gray-900 dark:text-white mb-2">
-              Task Manager
-            </h1>
-            <p className="text-gray-500 dark:text-gray-400 text-sm">
-              Private Dashboard Access
-            </p>
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Password
-              </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="w-full px-4 py-3 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-950 dark:text-white text-sm"
-                autoFocus
-              />
-            </div>
-
-            {error && (
-              <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-sm text-red-600 dark:text-red-400">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full bg-gray-900 dark:bg-white hover:bg-gray-800 dark:hover:bg-gray-100 text-white dark:text-gray-900 font-medium py-3 px-4 rounded-lg transition-colors text-sm"
-            >
-              Access Dashboard
-            </button>
-          </form>
-
-          <div className="mt-6 text-center">
-            <Link
-              href="/"
-              className="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition"
-            >
-              ← Back to Home
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   // Main dashboard
   return (
@@ -171,7 +88,7 @@ export default function ManageTasksPage() {
               </button>
 
               <button
-                onClick={handleLogout}
+                onClick={auth.clear}
                 className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition"
               >
                 Log out

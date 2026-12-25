@@ -9,29 +9,47 @@ const api = axios.create({
   },
 });
 
-// Writes need the logged-in member's token; reads work without it.
+// The server only answers logged-in members. The login is remembered on this
+// device until it expires (90 days) or someone logs out.
 const TOKEN_KEY = 'taskTrackerToken';
 const USER_KEY = 'taskTrackerUser';
+const CHANGED = 'lizen-login';
 
 export interface AuthUser {
   telegramId: string;
   name: string;
 }
 
+const announce = () => window.dispatchEvent(new Event(CHANGED));
+
 export const auth = {
-  getToken: (): string | null => (typeof window === 'undefined' ? null : sessionStorage.getItem(TOKEN_KEY)),
+  getToken: (): string | null => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY)),
   getUser: (): AuthUser | null => {
     if (typeof window === 'undefined') return null;
-    const raw = sessionStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    try {
+      return JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as AuthUser | null;
+    } catch {
+      return null;
+    }
   },
   save: (token: string, user: AuthUser) => {
-    sessionStorage.setItem(TOKEN_KEY, token);
-    sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    announce();
   },
   clear: () => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    announce();
+  },
+  /** Calls back on every login and logout, also from another tab. */
+  onChange: (callback: () => void) => {
+    window.addEventListener(CHANGED, callback);
+    window.addEventListener('storage', callback);
+    return () => {
+      window.removeEventListener(CHANGED, callback);
+      window.removeEventListener('storage', callback);
+    };
   },
 };
 
@@ -39,6 +57,12 @@ api.interceptors.request.use((request) => {
   const token = auth.getToken();
   if (token) request.headers.Authorization = `Bearer ${token}`;
   return request;
+});
+
+// An expired login brings the login screen back.
+api.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401 && auth.getToken()) auth.clear();
+  return Promise.reject(error);
 });
 
 export interface User {
@@ -128,7 +152,7 @@ export interface WeekReport {
   members: { userId: string; name: string; xp: number; score?: WeekScore; excusesLeft: number }[];
 }
 
-// Today's checklist for both members (GET /api/board, public).
+// Today's checklist for both members (GET /api/board).
 export interface BoardItem {
   _id: string;
   taskId: string;
@@ -155,7 +179,7 @@ export interface Board {
   members: BoardMember[];
 }
 
-// Every task of every day, for the calendar (GET /api/history, public).
+// Every task of every day, for the calendar (GET /api/history).
 export interface HistoryItem {
   taskId: string;
   name: string;
@@ -186,7 +210,7 @@ export interface HistoryReport {
   days: { date: string; members: Record<string, HistoryMember> }[];
 }
 
-// Streaks (GET /api/habits, public). `days` has one letter per day since
+// Streaks (GET /api/habits). `days` has one letter per day since
 // `from`: D done, P partly, M missed, E excused, W not counted, O open, . not due.
 export interface HabitPerson {
   from: string;
